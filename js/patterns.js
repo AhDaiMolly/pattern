@@ -77,7 +77,7 @@ export function renderPatterns(container, app) {
   const tagOptions = opts('标签');
   container.innerHTML = `
     <div class="page-head">
-      <div><h1>纸样库</h1><p>共 ${store.patterns.length} 个纸样，支持检索、筛选与编辑</p></div>
+      <div><h1>数据库</h1><p>共 ${store.patterns.length} 个纸样，支持检索、筛选与编辑</p></div>
       <div class="head-actions">
         <button class="btn" id="btnReload">重新载入</button>
         <button class="btn primary" id="btnAdd">＋ 新增纸样</button>
