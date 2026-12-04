@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>纸样工作台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark">P</span> 纸样工作台</div>
+      <nav class="nav" id="nav">
+        <a href="#patterns" data-route="patterns">纸样库</a>
+        <a href="#plans" data-route="plans">缝纫计划</a>
+        <a href="#settings" data-route="settings">配置与设置</a>
+      </nav>
+      <div class="sync" id="syncState" title="数据同步状态">
+        <span class="dot"></span><span class="sync-text">未连接</span>
+      </div>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <main id="main" class="main">
+    <div class="loading"><span class="spinner"></span> 正在读取数据…</div>
+  </main>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
