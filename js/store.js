@@ -14,14 +14,12 @@ const FILES = {
 const DEFAULT_CONFIG = {
   version: 1,
   updatedAt: '',
-  options: { 品牌: [], 分类: [], 款式: [], 季节: [], 尺码: [] },
+  options: { 品牌: [], 分类: [], 款式: [], 季节: [], 尺码: [], 标签: [] },
   fixed: {
     教程: ['有', '无', '未知'],
-    推荐: ['推荐', '不推荐', '未评价'],
     拥有形态: ['电子版', '纸质版'],
     计划阶段: ['待开始', '裁布', '缝纫', '熨烫清洗', '完成'],
     计划状态: ['待安排', '进行中', '已完成', '搁置', '放弃'],
-    旧计划标记: ['未标记', '在计划中', '不是现在', '不想做'],
   },
   hints: {},
 };
@@ -85,6 +83,14 @@ class Store {
     this.patterns = cached.patterns || [];
     this.plans = cached.plans || [];
     this.config = cached.config || structuredClone(DEFAULT_CONFIG);
+    this.config.options = { ...DEFAULT_CONFIG.options, ...(this.config.options || {}) };
+    this.config.fixed = { ...DEFAULT_CONFIG.fixed, ...(this.config.fixed || {}) };
+    delete this.config.fixed['推荐'];
+    delete this.config.fixed['旧计划标记'];
+    for (const r of this.patterns) {
+      delete r['推荐'];
+      if (!Array.isArray(r['标签'])) r['标签'] = [];
+    }
     return true;
   }
 
@@ -114,6 +120,14 @@ class Store {
       this.patterns = next.patterns?.records || [];
       this.plans = next.plans?.records || [];
       this.config = { ...structuredClone(DEFAULT_CONFIG), ...(next.config || {}) };
+      this.config.options = { ...DEFAULT_CONFIG.options, ...(this.config.options || {}) };
+      this.config.fixed = { ...DEFAULT_CONFIG.fixed, ...(this.config.fixed || {}) };
+      delete this.config.fixed['推荐'];
+      delete this.config.fixed['旧计划标记'];
+      for (const r of this.patterns) {
+        delete r['推荐'];
+        if (!Array.isArray(r['标签'])) r['标签'] = [];
+      }
       this.cacheSnapshot();
       this.status = 'ready';
       this.notify();
@@ -131,7 +145,7 @@ class Store {
     if (!this.canWrite) throw new Error('当前为只读状态：请先配置有效的访问令牌');
     const path = FILES[kind];
     const payload = kind === 'config' ? this.config : {
-      ...(kind === 'patterns' ? { schemaVersion: 6, dataVersion: 1 } : { version: 1 }),
+      ...(kind === 'patterns' ? { schemaVersion: 8, dataVersion: 3 } : { version: 1 }),
       updatedAt: nowISO(),
       recordCount: kind === 'patterns' ? this.patterns.length : undefined,
       records: kind === 'patterns' ? this.patterns : this.plans,

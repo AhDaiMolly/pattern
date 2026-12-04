@@ -4,7 +4,7 @@ import { openModal, closeModal } from './modal.js';
 
 const STAGES = () => store.config.fixed?.['计划阶段'] || ['待开始', '裁布', '缝纫', '熨烫清洗', '完成'];
 const STATUSES = () => store.config.fixed?.['计划状态'] || ['待安排', '进行中', '已完成', '搁置', '放弃'];
-const state = { status: '', stage: '' };
+const state = { status: '', category: '' };
 
 function patternOf(plan) { return store.patterns.find(p => p.id === plan.patternId); }
 function stageIndex(stage) {
@@ -20,8 +20,7 @@ function materialStats(plan) {
 
 function renderRow(plan) {
   const p = patternOf(plan);
-  const idx = stageIndex(plan.stage);
-  const stagePct = Math.round(idx / Math.max(1, STAGES().length - 1) * 100);
+  const stagePct = Math.round(stageIndex(plan.stage) / Math.max(1, STAGES().length - 1) * 100);
   const mats = materialStats(plan);
   const status = plan.status || '待安排';
   const badgeCls = status === '已完成' ? 'done' : status === '待安排' ? 'idle' : '';
@@ -33,28 +32,35 @@ function renderRow(plan) {
     <div class="plan-main">
       <div class="plan-title">${esc(planTitle(plan))}${p ? ` <span style="color:var(--muted);font-weight:400;font-size:12px">${esc(p['品牌'] || '')} · ${esc(p['款式'] || '')}</span>` : ''}</div>
       <div class="plan-meta">${esc(timeText)} · ${esc(status)}</div>
-      <div class="progress-group">
-        <div class="progress-label"><span>材料准备</span><span>${mats.done}/${mats.total} · ${mats.pct}%</span></div>
-        <div class="progress-track"><i style="width:${mats.pct}%"></i></div>
-        <div class="progress-label"><span>缝纫进度</span><span>${esc(plan.stage || '待开始')} · ${stagePct}%</span></div>
-        <div class="progress-track"><i style="width:${stagePct}%"></i></div>
+      <div class="progress-row">
+        <div class="progress-cell">
+          <div class="progress-label"><span>材料准备</span></div>
+          <div class="progress-track"><i style="width:${mats.pct}%"></i></div>
+        </div>
+        <div class="progress-cell">
+          <div class="progress-label"><span>计划进度</span></div>
+          <div class="progress-track"><i style="width:${stagePct}%"></i></div>
+        </div>
       </div>
     </div>
-    <div class="plan-right">
-      <span class="badge ${badgeCls}">${esc(plan.stage || '待开始')}</span>
-      <div style="color:var(--muted);font-size:11px;margin-top:5px">ID ${esc(plan.id).slice(0, 8)}</div>
-    </div>
+    <div class="plan-right"><span class="badge ${badgeCls}">${esc(plan.stage || '待开始')}</span></div>
   </article>`;
 }
 
 export function renderPlans(container, app) {
   const all = store.plans;
-  const list = all.filter(p =>
-    (!state.status || p.status === state.status) && (!state.stage || p.stage === state.stage)
-  ).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  const list = all.filter(p => {
+    if (state.status && (p.status || '待安排') !== state.status) return false;
+    if (state.category) {
+      const cats = patternOf(p)?.['分类'] || [];
+      if (!cats.includes(state.category)) return false;
+    }
+    return true;
+  }).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
   const doing = all.filter(p => p.status === '进行中').length;
   const done = all.filter(p => p.status === '已完成').length;
   const tbd = all.filter(p => p.dateTBD).length;
+  const categories = store.config.options?.['分类'] || [];
 
   container.innerHTML = `
     <div class="page-head">
@@ -67,8 +73,14 @@ export function renderPlans(container, app) {
       <div class="card stat"><div class="num">${tbd}</div><div class="label">时间待定</div><div class="bar"><i style="width:${all.length ? tbd / all.length * 100 : 0}%"></i></div></div>
     </div>
     <div class="card toolbar">
-      <select id="filterStatus"><option value="">状态：全部</option>${STATUSES().map(s => `<option ${state.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-      <select id="filterStage"><option value="">阶段：全部</option>${STAGES().map(s => `<option ${state.stage === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+      <div class="filter-chips" id="statusChips">
+        <button type="button" class="filter-chip ${state.status === '' ? 'active' : ''}" data-status="">全部</button>
+        ${STATUSES().map(s => `<button type="button" class="filter-chip ${state.status === s ? 'active' : ''}" data-status="${esc(s)}">${esc(s)}</button>`).join('')}
+      </div>
+      <select id="filterCategory" title="分类">
+        <option value="">分类：全部</option>
+        ${categories.map(c => `<option value="${esc(c)}" ${state.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+      </select>
       <span class="count">显示 ${list.length} / ${all.length}</span>
     </div>
     <div class="plan-list" id="planList">
@@ -78,15 +90,17 @@ export function renderPlans(container, app) {
   container.querySelectorAll('.plan-row').forEach(row => {
     row.addEventListener('click', () => openPlan(esc(row.dataset.id), app));
   });
-  container.querySelector('#filterStatus').addEventListener('change', e => { state.status = e.target.value; renderPlans(container, app); });
-  container.querySelector('#filterStage').addEventListener('change', e => { state.stage = e.target.value; renderPlans(container, app); });
+  container.querySelectorAll('[data-status]').forEach(btn => {
+    btn.addEventListener('click', () => { state.status = btn.dataset.status || ''; renderPlans(container, app); });
+  });
+  container.querySelector('#filterCategory').addEventListener('change', e => { state.category = e.target.value; renderPlans(container, app); });
 }
 
 export function createPlanFor(patternId, app) { openPlan(null, app, patternId); }
 
 function patternOptions(selected) {
   const sorted = [...store.patterns].sort((a, b) => String(a['名称']).localeCompare(String(b['名称']), 'zh-CN'));
-  return sorted.map(p => `<option value="${p.id}" ${Number(selected) === Number(p.id) ? 'selected' : ''}>${esc(p['名称'])} · ${esc(p['品牌'] || '')} (ID ${p.id})</option>`).join('');
+  return sorted.map(p => `<option value="${p.id}" ${Number(selected) === Number(p.id) ? 'selected' : ''}>${esc(p['名称'])} · ${esc(p['品牌'] || '')}</option>`).join('');
 }
 
 export function openPlan(id, app, presetPatternId = null) {
@@ -94,7 +108,7 @@ export function openPlan(id, app, presetPatternId = null) {
   const locked = isNew && presetPatternId !== null;
   const plan = isNew
     ? {
-        id: uid(), patternId: presetPatternId ?? null, title: '', startDate: '', dueDate: '',
+        id: uid(), patternId: presetPatternId ?? null, startDate: '', dueDate: '',
         dateTBD: false, status: '待安排', stage: '待开始', materials: [], note: '',
         timeline: [], createdAt: nowISO(), updatedAt: nowISO(),
       }
@@ -119,7 +133,6 @@ export function openPlan(id, app, presetPatternId = null) {
       <div class="field" id="dateFields"><label>开始日期</label><input type="date" name="startDate" value="${esc(plan.startDate || '')}"></div>
       <div class="field" id="dateFields2"><label>目标完成日期</label><input type="date" name="dueDate" value="${esc(plan.dueDate || '')}"></div>
       <div class="field"><label>状态</label><select name="status">${STATUSES().map(s => `<option ${s === plan.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
-      <div class="field"><label>进度百分比（由阶段自动计算）</label><input type="text" id="percentDisplay" value="${Math.round(stageIndex(plan.stage) / Math.max(1, STAGES().length - 1) * 100)}%" disabled></div>
     </div>
     <div class="form-section">
       <h3>进度阶段</h3>
@@ -174,9 +187,8 @@ export function openPlan(id, app, presetPatternId = null) {
       materialsRoot.appendChild(row);
     });
     const doneCount = items.filter(x => x.done).length;
-    const pct = items.length ? Math.round(doneCount / items.length * 100) : 0;
-    body.querySelector('#matSummary').textContent = `${doneCount}/${items.length} · ${pct}%`;
-    body.querySelector('#matBar').style.width = `${pct}%`;
+    body.querySelector('#matSummary').textContent = `已备齐 ${doneCount} / ${items.length}`;
+    body.querySelector('#matBar').style.width = `${items.length ? Math.round(doneCount / items.length * 100) : 0}%`;
   }
   materialsRoot._items = (plan.materials || []).map(m => ({ text: m.text || '', done: Boolean(m.done) }));
   paintMaterials();
@@ -185,14 +197,6 @@ export function openPlan(id, app, presetPatternId = null) {
     paintMaterials();
     const rows = materialsRoot.querySelectorAll('input[type=text]');
     rows[rows.length - 1]?.focus();
-  });
-
-  body.querySelectorAll('.stage-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      stage = btn.dataset.stage;
-      body.querySelectorAll('.stage-btn').forEach(b => b.classList.toggle('active', b === btn));
-      body.querySelector('#percentDisplay').value = `${Math.round(stageIndex(stage) / Math.max(1, STAGES().length - 1) * 100)}%`;
-    });
   });
 
   const select = body.querySelector('#patternSelect');
@@ -232,7 +236,6 @@ export function openPlan(id, app, presetPatternId = null) {
     const next = {
       ...plan,
       patternId,
-      title: '',
       startDate: dateTBD ? '' : body.querySelector('[name="startDate"]').value,
       dueDate: dateTBD ? '' : body.querySelector('[name="dueDate"]').value,
       dateTBD,

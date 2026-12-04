@@ -8,6 +8,7 @@ const OPTION_LABELS = {
   款式: '款式',
   季节: '季节',
   尺码: '尺码词表（字母码 / 身高码）',
+  标签: '标签（多选字段）',
 };
 const SIZE_FIELDS = ['电子版尺码', '纸质版尺码'];
 const MULTI_FIELDS = ['分类', ...SIZE_FIELDS];
@@ -88,7 +89,7 @@ function renderOptions() {
   }
 
   const wrap = h(`<div>
-    <div class="page-head"><div><h1>选项配置</h1><p>五类可配置选项，默认值来自原始纸样数据；固定枚举见下方</p></div>
+    <div class="page-head"><div><h1>选项配置</h1><p>六类可配置选项，默认值来自原始纸样数据；固定枚举见下方</p></div>
       <div class="head-actions"><button class="btn primary" id="btnSaveOptions">保存配置</button></div></div>
     <div class="card" style="padding:14px;margin-bottom:16px"><h3 style="margin:0 0 8px;font-size:13px">固定枚举（不可改）</h3><div class="fixed-list">
       ${Object.entries(store.config.fixed || {}).map(([k, vals]) => `<span><b>${esc(k)}</b>：${vals.map(esc).join(' / ')}</span>`).join('')}
