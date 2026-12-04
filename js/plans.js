@@ -36,6 +36,11 @@ function planRange(plan) {
   if (!start && !end) return null;
   return { start: start || end, end: end || start };
 }
+function statusAfterStage(plan, stage) {
+  if (stage === '完成') return '已完成';
+  if ((plan.status || '待安排') === '已完成') return '进行中';
+  return plan.status || '待安排';
+}
 
 function monthKey() {
   if (state.month) return state.month;
@@ -52,48 +57,52 @@ function daysInMonth(key) {
   return new Date(y, m, 0).getDate();
 }
 
-function ganttHtml(all) {
+function calendarHtml(all) {
   const key = monthKey();
+  const [y, m] = key.split('-').map(Number);
   const days = daysInMonth(key);
-  const first = `${key}-01`;
-  const last = `${key}-${pad(days)}`;
-  const shown = all.filter(plan => {
+  const dayKey = d => `${key}-${pad(d)}`;
+  const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+
+  const inMonth = all.filter(plan => {
     const r = planRange(plan);
-    return r && r.start <= last && r.end >= first;
+    return r && r.start <= dayKey(days) && r.end >= dayKey(1);
   }).sort((a, b) => stagePct(b) - stagePct(a));
   const tbd = all.filter(p => !planRange(p)).length;
 
-  const rows = shown.map(plan => {
-    const r = planRange(plan);
-    const s = r.start < first ? first : r.start;
-    const e = r.end > last ? last : r.end;
-    const sd = Number(s.slice(8, 10));
-    const ed = Number(e.slice(8, 10));
-    const left = (sd - 1) / days * 100;
-    const width = (ed - sd + 1) / days * 100;
-    const cls = plan.status === '已完成' ? 'done' : plan.status === '待安排' ? 'idle' : '';
-    return `<div class="gantt-row">
-      <div class="gantt-name" title="${esc(planTitle(plan))}">${esc(planTitle(plan))}</div>
-      <div class="gantt-track">
-        <i class="gantt-bar ${cls}" style="left:${left}%;width:${width}%" data-gantt="${esc(plan.id)}" title="${esc(planTitle(plan))}｜${esc(s)} → ${esc(e)}｜${esc(plan.stage || '')}"></i>
-      </div>
-    </div>`;
-  }).join('');
+  const cells = [];
+  for (let i = 0; i < firstDow; i++) cells.push('<div class="cal-cell blank"></div>');
+  for (let d = 1; d <= days; d++) {
+    const ds = dayKey(d);
+    const items = inMonth.filter(plan => {
+      const r = planRange(plan);
+      return r.start <= ds && r.end >= ds;
+    });
+    const bars = items.slice(0, 2).map(plan => {
+      const r = planRange(plan);
+      const cls = plan.status === '已完成' ? ' done'
+        : ['待安排', '搁置', '放弃'].includes(plan.status) ? ' idle' : '';
+      const edge = (r.start === ds ? ' start' : '') + (r.end === ds ? ' end' : '');
+      return `<span class="cal-task${cls}${edge}" data-open="${esc(plan.id)}" title="${esc(planTitle(plan))}｜${esc(ds)}｜${esc(plan.stage || '')}">${esc(planTitle(plan))}</span>`;
+    }).join('');
+    cells.push(`<div class="cal-cell ${state.day === ds ? 'selected' : ''}" data-day="${ds}">
+      <div class="cal-daynum">${d}</div>${bars}
+      ${items.length > 2 ? `<div class="cal-more">+${items.length - 2} 项</div>` : ''}
+    </div>`);
+  }
 
-  const axis = [1, 5, 10, 15, 20, 25, days].map(d => `<span style="left:${(d - 1) / days * 100}%">${d}</span>`).join('');
-
-  return `<div class="card gantt">
-    <div class="gantt-head">
+  const dow = ['一', '二', '三', '四', '五', '六', '日'].map(x => `<span>${x}</span>`).join('');
+  return `<div class="card calendar">
+    <div class="cal-head">
       <div class="gantt-nav">
         <button type="button" class="btn icon small" data-month="prev" title="上个月">‹</button>
         <strong>${key.slice(0, 4)}年${Number(key.slice(5))}月</strong>
         <button type="button" class="btn icon small" data-month="next" title="下个月">›</button>
         <button type="button" class="btn small" data-month="today">本月</button>
       </div>
-      <span class="gantt-hint">本月 ${shown.length} 项 · 时间待定 ${tbd} 项</span>
+      <span class="cal-hint">本月 ${inMonth.length} 项 · 时间待定 ${tbd} 项 · 点日期可筛选下方列表</span>
     </div>
-    ${shown.length ? `<div class="gantt-body">${rows}</div><div class="gantt-axis">${axis}</div>`
-      : '<div class="gantt-empty">本月暂无安排</div>'}
+    <div class="cal-grid"><div class="cal-dow">${dow}</div><div class="cal-cells">${cells.join('')}</div></div>
   </div>`;
 }
 
@@ -118,14 +127,13 @@ function renderRow(plan) {
           <div class="progress-cell long"><div class="progress-track"><i style="width:${pct}%"></i></div></div>
         </div>
       </div>
-      <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total}</div>
+      <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total} · 点此编辑</div>
       <div class="stage-stepper">
         ${stages.map((s, i) => `<button type="button" class="step ${i <= idx ? 'done' : ''} ${i === idx ? 'current' : ''}" data-stage="${esc(s)}" data-plan="${esc(plan.id)}" title="设为${esc(s)}">${esc(s)}</button>`).join('')}
       </div>
     </div>
     <div class="plan-right">
       <span class="badge ${badgeCls}">${esc(plan.stage || '待开始')}</span>
-      <button type="button" class="btn small" data-edit="${esc(plan.id)}">编辑</button>
     </div>
   </article>`;
 }
@@ -157,7 +165,7 @@ export function renderPlans(container, app) {
     <div class="page-head">
       <div><h1>计划</h1><p>从数据库详情创建；记录时间、材料与进度</p></div>
     </div>
-    ${ganttHtml(all)}
+    ${calendarHtml(all)}
     <div class="stats">
       <div class="card stat"><div class="num">${all.length}</div><div class="label">全部计划</div><div class="bar"><i style="width:${all.length ? 100 : 0}%"></i></div></div>
       <div class="card stat"><div class="num">${doing}</div><div class="label">进行中</div><div class="bar"><i style="width:${all.length ? doing / all.length * 100 : 0}%"></i></div></div>
@@ -188,34 +196,47 @@ export function renderPlans(container, app) {
       renderPlans(container, app);
     });
   });
-  container.querySelectorAll('[data-gantt]').forEach(bar => {
-    bar.addEventListener('click', () => openPlan(bar.dataset.gantt, app));
+  container.querySelectorAll('[data-open]').forEach(bar => {
+    bar.addEventListener('click', e => { e.stopPropagation(); openPlan(bar.dataset.open, app); });
+  });
+  container.querySelectorAll('[data-day]').forEach(cell => {
+    cell.addEventListener('click', () => {
+      state.day = state.day === cell.dataset.day ? '' : cell.dataset.day;
+      renderPlans(container, app);
+    });
   });
   container.querySelectorAll('[data-status]').forEach(btn => {
     btn.addEventListener('click', () => { state.status = btn.dataset.status || ''; renderPlans(container, app); });
   });
   container.querySelector('#filterCategory').addEventListener('change', e => { state.category = e.target.value; renderPlans(container, app); });
   container.querySelector('#clearDay')?.addEventListener('click', () => { state.day = ''; renderPlans(container, app); });
-  container.querySelectorAll('[data-edit]').forEach(btn => {
-    btn.addEventListener('click', () => openPlan(btn.dataset.edit, app));
+  container.querySelectorAll('.plan-row').forEach(row => {
+    row.addEventListener('click', e => {
+      if (e.target.closest('button')) return;
+      openPlan(row.dataset.id, app);
+    });
   });
   container.querySelectorAll('[data-stage]').forEach(btn => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', async e => {
+      e.stopPropagation();
       const plan = store.plans.find(p => p.id === btn.dataset.plan);
       const nextStage = btn.dataset.stage;
       if (!plan || plan.stage === nextStage) return;
       if (!store.canWrite) { toast('当前只读，请先在配置页连接令牌', 'error'); return; }
       const before = [...(plan.timeline || [])];
       const oldStage = plan.stage;
+      const oldStatus = plan.status;
       plan.timeline = [...before, { at: nowISO(), stage: nextStage, note: '' }];
       plan.stage = nextStage;
+      plan.status = statusAfterStage(plan, nextStage);
       plan.updatedAt = nowISO();
       renderPlans(container, app);
       try {
         await store.save('plans', `更新进度：${planTitle(plan)} → ${nextStage}`);
-        toast('进度已更新', 'ok');
+        toast(nextStage === '完成' ? '已完成，状态同步为「已完成」' : '进度已更新', 'ok');
       } catch (err) {
         plan.stage = oldStage;
+        plan.status = oldStatus;
         plan.timeline = before;
         toast(err.message, 'error');
         renderPlans(container, app);
@@ -257,15 +278,9 @@ export function openPlan(id, app, presetPatternId = null) {
           <input type="checkbox" name="dateTBD" ${plan.dateTBD ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)">
           时间待定（适合很久以后再做的纸样，不填具体日期）
         </label>
-        <div class="date-presets" id="datePresets">
-          <button type="button" data-preset="today">今天</button>
-          <button type="button" data-preset="week">一周后</button>
-          <button type="button" data-preset="month">一个月后</button>
-          <button type="button" data-preset="clear">清空</button>
-        </div>
       </div>
-      <div class="field" id="dateFields"><label>开始日期</label><input type="text" name="startDate" placeholder="2026-12-20" value="${esc(plan.startDate || '')}"></div>
-      <div class="field" id="dateFields2"><label>目标完成日期</label><input type="text" name="dueDate" placeholder="2026-12-27" value="${esc(plan.dueDate || '')}"></div>
+      <div class="field" id="dateFields"><label>开始日期</label><input type="date" name="startDate" value="${esc(plan.startDate || '')}"></div>
+      <div class="field" id="dateFields2"><label>目标完成日期</label><input type="date" name="dueDate" value="${esc(plan.dueDate || '')}"></div>
       <div class="field"><label>状态</label><select name="status">${STATUSES().map(s => `<option ${s === plan.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
     </div>
     <div class="form-section">
@@ -341,31 +356,13 @@ export function openPlan(id, app, presetPatternId = null) {
 
   const select = body.querySelector('#patternSelect');
   const tbdBox = body.querySelector('[name="dateTBD"]');
-  const startInput = body.querySelector('[name="startDate"]');
-  const dueInput = body.querySelector('[name="dueDate"]');
   function paintDates() {
     const hidden = tbdBox.checked;
     body.querySelector('#dateFields').classList.toggle('hidden', hidden);
     body.querySelector('#dateFields2').classList.toggle('hidden', hidden);
-    body.querySelector('#datePresets').classList.toggle('hidden', hidden);
   }
   tbdBox.addEventListener('change', paintDates);
   paintDates();
-  body.querySelectorAll('[data-preset]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const today = new Date();
-      if (btn.dataset.preset === 'clear') {
-        startInput.value = ''; dueInput.value = '';
-      } else if (btn.dataset.preset === 'today') {
-        startInput.value = dateStr(today); dueInput.value = dateStr(today);
-      } else {
-        const end = new Date(today);
-        if (btn.dataset.preset === 'week') end.setDate(end.getDate() + 7);
-        else end.setMonth(end.getMonth() + 1);
-        startInput.value = dateStr(today); dueInput.value = dateStr(end);
-      }
-    });
-  });
 
   body.querySelector('#patternSearch').addEventListener('input', debounce(e => {
     const q = e.target.value.trim().toLowerCase();
@@ -388,19 +385,23 @@ export function openPlan(id, app, presetPatternId = null) {
     const patternId = Number(select.value);
     if (!patternId) { toast('请选择关联纸样', 'error'); return; }
     const dateTBD = tbdBox.checked;
-    const startDate = dateTBD ? '' : normalizeDate(startInput.value);
-    const dueDate = dateTBD ? '' : normalizeDate(dueInput.value);
+    const startDate = dateTBD ? '' : normalizeDate(body.querySelector('[name="startDate"]').value);
+    const dueDate = dateTBD ? '' : normalizeDate(body.querySelector('[name="dueDate"]').value);
     if (startDate === null || dueDate === null) { toast('日期格式请写成年-月-日，例如 2026-12-20', 'error'); return; }
     const materials = materialsRoot._items.filter(m => m.text.trim()).map(m => ({ text: m.text.trim(), done: m.done }));
     const timeline = [...(plan.timeline || [])];
-    if (stage !== plan.stage) timeline.push({ at: nowISO(), stage, note: '' });
+    const stageChanged = stage !== plan.stage;
+    if (stageChanged) timeline.push({ at: nowISO(), stage, note: '' });
+    const status = stageChanged
+      ? statusAfterStage(plan, stage)
+      : body.querySelector('[name="status"]').value;
     const next = {
       ...plan,
       patternId,
       startDate,
       dueDate,
       dateTBD,
-      status: body.querySelector('[name="status"]').value,
+      status,
       stage,
       materials,
       note: body.querySelector('[name="note"]').value,

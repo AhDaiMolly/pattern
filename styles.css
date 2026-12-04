@@ -267,12 +267,12 @@ select { cursor: pointer; }
 
 /* ---------- plan top bar & quick update ---------- */
 .plan-top { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.plan-title { flex: 1; min-width: 0; }
+.plan-title { flex: 0 1 auto; min-width: 0; }
 .plan-title .sub { color: var(--muted); font-weight: 400; font-size: 12px; }
-.progress-inline { display: flex; align-items: center; gap: 9px; flex: none; }
+.progress-inline { display: flex; align-items: center; gap: 12px; flex: none; }
 .progress-inline .progress-cell { flex: none; }
-.progress-inline .progress-cell.short { width: 56px; }
-.progress-inline .progress-cell.long { width: 132px; }
+.progress-inline .progress-cell.short { width: 84px; }
+.progress-inline .progress-cell.long { width: 216px; }
 .progress-inline .progress-track { height: 6px; }
 .stage-stepper { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 9px; }
 .step {
@@ -284,33 +284,40 @@ select { cursor: pointer; }
 .step.current { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
 .plan-right { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; }
 
-/* ---------- date presets ---------- */
-.date-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
-.date-presets button {
-  border: 1px solid var(--border); background: var(--bg-soft); color: #5d646a;
-  padding: 3px 9px; border-radius: 5px; font-size: 11px;
-}
-.date-presets button:hover { border-color: var(--accent); color: var(--accent-dark); }
-
-/* ---------- monthly gantt ---------- */
-.gantt { padding: 14px 16px; margin-bottom: 16px; }
-.gantt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px; flex-wrap: wrap; }
+/* ---------- monthly calendar ---------- */
+.calendar { padding: 14px 16px; margin-bottom: 16px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px; flex-wrap: wrap; }
 .gantt-nav { display: flex; align-items: center; gap: 6px; }
 .gantt-nav strong { font-size: 13px; min-width: 92px; text-align: center; }
-.gantt-hint { color: var(--muted); font-size: 12px; }
-.gantt-body { display: flex; flex-direction: column; gap: 6px; }
-.gantt-row { display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: center; }
-.gantt-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gantt-track { position: relative; height: 14px; border-radius: 4px; background: var(--bg-soft); overflow: hidden; }
-.gantt-bar {
-  position: absolute; top: 2px; height: 10px; min-width: 5px; border-radius: 3px;
-  background: var(--accent); cursor: pointer;
+.cal-hint { color: var(--muted); font-size: 12px; }
+.cal-grid { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.cal-dow, .cal-cells { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-dow { background: var(--bg-soft); border-bottom: 1px solid var(--border); }
+.cal-dow span { padding: 6px 0; text-align: center; font-size: 11px; font-weight: 650; color: var(--muted); }
+.cal-cell {
+  min-height: 62px; padding: 5px 6px; border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border); cursor: pointer; min-width: 0;
 }
-.gantt-bar.done { background: var(--ok); }
-.gantt-bar.idle { background: var(--border-strong); }
-.gantt-axis { position: relative; height: 16px; margin-left: 140px; }
-.gantt-axis span { position: absolute; transform: translateX(-50%); font-size: 10px; color: var(--muted); }
-.gantt-empty { padding: 14px; text-align: center; color: var(--muted); font-size: 12px; }
+.cal-cell:nth-child(7n) { border-right: 0; }
+.cal-cells .cal-cell:nth-last-child(-n+7) { border-bottom: 0; }
+.cal-cell:not(.blank):hover { background: var(--accent-soft); }
+.cal-cell.selected { box-shadow: inset 0 0 0 2px var(--accent); }
+.cal-cell.blank { background: #faf9f5; cursor: default; }
+.cal-daynum { font-size: 11px; line-height: 1.2; color: var(--muted); margin-bottom: 3px; }
+.cal-task {
+  display: block; font-size: 10px; line-height: 1.35; padding: 2px 4px; margin-bottom: 2px;
+  border-radius: 3px; background: var(--accent-soft); color: var(--accent-dark);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.cal-task.start { border-radius: 5px 3px 3px 5px; border-left: 3px solid var(--accent); }
+.cal-task.end { border-radius: 3px 5px 5px 3px; border-right: 3px solid var(--accent); }
+.cal-task.done { background: var(--ok-soft); color: var(--ok); }
+.cal-task.done.start { border-left-color: var(--ok); }
+.cal-task.done.end { border-right-color: var(--ok); }
+.cal-task.idle { background: var(--bg-soft); color: var(--muted); }
+.cal-task.idle.start { border-left-color: var(--border-strong); }
+.cal-task.idle.end { border-right-color: var(--border-strong); }
+.cal-more { font-size: 10px; color: var(--muted); }
 
 /* ---------- toast ---------- */
 .toast-root { position: fixed; right: 20px; bottom: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }
@@ -342,8 +349,9 @@ select { cursor: pointer; }
   .pattern-list-head span:nth-child(5), .pattern-row .pr-tags { display: none; }
   .progress-row { flex-direction: column; gap: 8px; }
   .plan-top { flex-wrap: wrap; gap: 8px; }
-  .progress-inline .progress-cell.short { width: 40px; }
-  .progress-inline .progress-cell.long { width: 88px; }
-  .gantt-row { grid-template-columns: 88px 1fr; gap: 8px; }
-  .gantt-axis { margin-left: 96px; }
+  .progress-inline .progress-cell.short { width: 48px; }
+  .progress-inline .progress-cell.long { width: 110px; }
+  .cal-cell { min-height: 48px; padding: 3px; }
+  .cal-task { font-size: 9px; padding: 1px 2px; }
+  .cal-head { align-items: flex-start; }
 }
