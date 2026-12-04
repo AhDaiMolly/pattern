@@ -1,4 +1,4 @@
-import { GithubApi, compressImage } from './github.js';
+import { GithubApi } from './github.js';
 import { nowISO } from './utils.js';
 
 const LS_TOKEN = 'patternstudio.token';
@@ -144,26 +144,6 @@ class Store {
     this.notify();
   }
 
-  imageDataUrl(filename) {
-    if (!filename || !this.api) return Promise.resolve('');
-    return this.api.imageDataUrl(filename);
-  }
-
-  async uploadImage(file) {
-    if (!this.canWrite) throw new Error('当前为只读状态，无法上传图片');
-    const { blob, filename } = await compressImage(file);
-    await this.api.writeBlob(`images/${filename}`, blob, `上传纸样图片 ${filename}`);
-    return filename;
-  }
-
-  async deleteImage(filename) {
-    if (!this.canWrite || !filename) return;
-    try {
-      const data = await this.api.request(`${this.api.base}/images/${encodeURIComponent(filename)}`);
-      await this.api.deleteFile(`images/${filename}`, `删除纸样图片 ${filename}`, data.sha);
-      this.api.invalidateImage(filename);
-    } catch (_) { /* 图片不存在时忽略 */ }
-  }
 }
 
 export const store = new Store();

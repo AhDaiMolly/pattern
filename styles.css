@@ -254,6 +254,12 @@ select { cursor: pointer; }
 .toast.error { background: #8b3f3b; }
 .toast.ok { background: #3f6b50; }
 
+.progress-group { margin-top: 10px; max-width: 420px; }
+.progress-label { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--muted); margin: 7px 0 3px; }
+.progress-track { height: 6px; border-radius: 4px; background: var(--bg-soft); overflow: hidden; }
+.progress-track i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .2s; }
+.use-count { font-size: 11px; color: var(--muted); white-space: nowrap; min-width: 42px; text-align: right; }
+
 @media (max-width: 720px) {
   .topbar-inner { gap: 12px; padding: 0 14px; }
   .brand { font-size: 14px; }

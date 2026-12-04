@@ -27,17 +27,17 @@ function cloneOptions() {
   return out;
 }
 
-function optionCount(key) {
+function usageCounts(key) {
   const field = key === '尺码' ? SIZE_FIELDS : key;
   const fields = Array.isArray(field) ? field : [field];
-  const used = new Set();
+  const counts = new Map();
   for (const r of store.patterns) {
     for (const f of fields) {
       const v = r[f];
-      for (const x of Array.isArray(v) ? v : [v]) if (x) used.add(x);
+      for (const x of Array.isArray(v) ? v : [v]) if (x) counts.set(x, (counts.get(x) || 0) + 1);
     }
   }
-  return used.size;
+  return counts;
 }
 
 function renderOptions() {
@@ -48,7 +48,7 @@ function renderOptions() {
     const items = draft[key];
     const box = h(`<div class="card opt-box" data-opt="${esc(key)}">
       <h3>${esc(label)}</h3>
-      <div class="desc">${items.length} 项 · 现有数据引用 ${optionCount(key)} 项；改名会同步到已有纸样</div>
+      <div class="desc">${items.length} 项 · 右侧数字为使用该选项的纸样条数；改名会同步到已有纸样</div>
       <div class="opt-list"></div>
       <div class="opt-add"><input type="text" placeholder="新增选项" data-new><button class="btn small" data-add>添加</button></div>
     </div>`);
@@ -56,18 +56,15 @@ function renderOptions() {
 
     function paint() {
       list.innerHTML = '';
+      const counts = usageCounts(key);
       items.forEach((item, i) => {
+        const used = counts.get(item.orig || item.value) || 0;
         const row = h(`<div class="opt-item">
           <input type="text" value="${esc(item.value)}" data-value>
-          ${key === '尺码' ? `<select data-group style="width:88px;flex:none"><option value="字母码" ${item.group === '字母码' ? 'selected' : ''}>字母码</option><option value="身高码" ${item.group === '身高码' ? 'selected' : ''}>身高码</option></select>` : ''}
-          ${item.outlier ? '<span class="flag">离群</span>' : ''}
-          <button class="btn icon small" data-up title="上移">↑</button>
-          <button class="btn icon small" data-down title="下移">↓</button>
+          <span class="use-count" title="使用该选项的纸样条数">${used} 条</span>
           <button class="btn icon small danger" data-del title="删除">×</button>
         </div>`);
         row.querySelector('[data-value]').addEventListener('input', e => { item.value = e.target.value.trim(); });
-        row.querySelector('[data-up]')?.addEventListener('click', () => { if (i > 0) { [items[i - 1], items[i]] = [items[i], items[i - 1]]; paint(); } });
-        row.querySelector('[data-down]')?.addEventListener('click', () => { if (i < items.length - 1) { [items[i + 1], items[i]] = [items[i], items[i + 1]]; paint(); } });
         row.querySelector('[data-del]').addEventListener('click', () => {
           if (item.orig) deleted[key].push(item.orig);
           items.splice(i, 1);
@@ -116,10 +113,7 @@ function renderOptions() {
       mapping[key] = {};
       for (const it of items) if (it.orig && it.orig !== it.value) mapping[key][it.orig] = it.value;
       removed[key] = [...new Set(deleted[key])];
-      newOptions[key] = items.map(it => {
-        if (key === '尺码') return { value: it.value, group: it.group || '字母码', ...(it.outlier ? { outlier: true } : {}) };
-        return it.value;
-      });
+      newOptions[key] = items.map(it => it.value);
     }
     // 检查删除的选项是否仍被引用
     for (const [key, olds] of Object.entries(removed)) {
