@@ -2,8 +2,8 @@ import { store } from './store.js';
 import { esc, fmtTime, toast, confirmBox, nowISO, uid, debounce } from './utils.js';
 import { openModal, closeModal } from './modal.js';
 
-const STAGES = () => store.config.fixed?.['计划阶段'] || ['待开始', '裁布', '缝纫', '熨烫清洗', '完成'];
-const STATUSES = () => store.config.fixed?.['计划状态'] || ['待安排', '进行中', '已完成', '搁置', '放弃'];
+const STAGES = () => store.config.fixed?.['计划阶段'] || ['未开始', '裁布', '缝纫', '熨烫清洗', '收尾'];
+const STATUSES = () => store.config.fixed?.['计划状态'] || ['未启动', '进行中', '已完成', '时间待定'];
 const state = { status: '', category: '', month: '', day: '' };
 
 function patternOf(plan) { return store.patterns.find(p => p.id === plan.patternId); }
@@ -20,8 +20,17 @@ function materialStats(plan) {
   const done = items.filter(m => m.done).length;
   return { done, total: items.length, pct: items.length ? Math.round(done / items.length * 100) : 0 };
 }
+function isArchived(plan) { return plan.status === '已完成'; }
+function canArchive(plan) {
+  const mats = materialStats(plan);
+  return !isArchived(plan) && stageIndex(plan.stage) === STAGES().length - 1 && mats.done === mats.total;
+}
+function deriveStatus(plan, stage, dateTBD) {
+  if (isArchived(plan)) return '已完成';
+  if (stageIndex(stage) > 0) return '进行中';
+  return dateTBD ? '时间待定' : '未启动';
+}
 function pad(n) { return String(n).padStart(2, '0'); }
-function dateStr(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
 function normalizeDate(v) {
   const s = String(v || '').trim();
   if (!s) return '';
@@ -36,10 +45,9 @@ function planRange(plan) {
   if (!start && !end) return null;
   return { start: start || end, end: end || start };
 }
-function statusAfterStage(plan, stage) {
-  if (stage === '完成') return '已完成';
-  if ((plan.status || '待安排') === '已完成') return '进行中';
-  return plan.status || '待安排';
+function dateToIdx(dateStr, firstDow) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return firstDow + Math.round((new Date(y, m - 1, d) - new Date(y, m - 1, 1)) / 86400000);
 }
 
 function monthKey() {
@@ -64,34 +72,55 @@ function calendarHtml(all) {
   const dayKey = d => `${key}-${pad(d)}`;
   const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
 
-  const inMonth = all.filter(plan => {
-    const r = planRange(plan);
-    return r && r.start <= dayKey(days) && r.end >= dayKey(1);
-  }).sort((a, b) => stagePct(b) - stagePct(a));
-  const tbd = all.filter(p => !planRange(p)).length;
-
   const cells = [];
   for (let i = 0; i < firstDow; i++) cells.push('<div class="cal-cell blank"></div>');
   for (let d = 1; d <= days; d++) {
-    const ds = dayKey(d);
-    const items = inMonth.filter(plan => {
-      const r = planRange(plan);
-      return r.start <= ds && r.end >= ds;
-    });
-    const bars = items.slice(0, 2).map(plan => {
-      const r = planRange(plan);
-      const cls = plan.status === '已完成' ? ' done'
-        : ['待安排', '搁置', '放弃'].includes(plan.status) ? ' idle' : '';
-      const edge = (r.start === ds ? ' start' : '') + (r.end === ds ? ' end' : '');
-      return `<span class="cal-task${cls}${edge}" data-open="${esc(plan.id)}" title="${esc(planTitle(plan))}｜${esc(ds)}｜${esc(plan.stage || '')}">${esc(planTitle(plan))}</span>`;
-    }).join('');
-    cells.push(`<div class="cal-cell ${state.day === ds ? 'selected' : ''}" data-day="${ds}">
-      <div class="cal-daynum">${d}</div>${bars}
-      ${items.length > 2 ? `<div class="cal-more">+${items.length - 2} 项</div>` : ''}
-    </div>`);
+    cells.push(`<div class="cal-cell ${state.day === dayKey(d) ? 'selected' : ''}" data-day="${dayKey(d)}"><div class="cal-daynum">${d}</div></div>`);
   }
 
+  const segments = [];
+  const laneEnds = [];
+  const sorted = [...all].filter(p => planRange(p)).sort((a, b) => {
+    const ra = planRange(a), rb = planRange(b);
+    return ra.start.localeCompare(rb.start) || stagePct(b) - stagePct(a);
+  });
+  for (const plan of sorted) {
+    const r = planRange(plan);
+    if (r.end < dayKey(1) || r.start > dayKey(days)) continue;
+    const from = r.start < dayKey(1) ? dayKey(1) : r.start;
+    const to = r.end > dayKey(days) ? dayKey(days) : r.end;
+    const firstIdx = dateToIdx(from, firstDow);
+    const lastIdx = dateToIdx(to, firstDow);
+    let lane = laneEnds.findIndex(end => end < firstIdx);
+    if (lane < 0) {
+      if (laneEnds.length < 2) { lane = laneEnds.length; laneEnds.push(lastIdx); }
+      else {
+        lane = laneEnds.indexOf(Math.min(...laneEnds));
+        laneEnds[lane] = lastIdx;
+      }
+    } else laneEnds[lane] = lastIdx;
+
+    const status = plan.status || '未启动';
+    const cls = status === '已完成' ? ' done' : status === '未启动' || status === '时间待定' ? ' idle' : '';
+    for (let w = Math.floor(firstIdx / 7); w <= Math.floor(lastIdx / 7); w++) {
+      const s = Math.max(firstIdx, w * 7);
+      const e = Math.min(lastIdx, w * 7 + 6);
+      const col = s % 7;
+      const span = e - s + 1;
+      const edge = (s === firstIdx ? ' start' : '') + (e === lastIdx ? ' end' : '');
+      segments.push({ plan, w, lane, col, span, cls, edge, from: s === firstIdx ? from : '', to: e === lastIdx ? to : '' });
+    }
+  }
+  const bars = segments.map(x => {
+    const left = x.col / 7 * 100;
+    const width = x.span / 7 * 100;
+    const title = `${planTitle(x.plan)}｜${x.from || ''}${x.from && x.to ? ' → ' : ''}${x.to || ''}｜${x.plan.stage || ''}`;
+    return `<span class="cal-task${x.cls}${x.edge}" style="left:${left}%;width:${width}%;top:calc(${x.w} * var(--cal-cell-h) + var(--cal-bar-top) + ${x.lane * 16}px)" data-open="${esc(x.plan.id)}" title="${esc(title)}">${esc(planTitle(x.plan))}</span>`;
+  }).join('');
+
   const dow = ['一', '二', '三', '四', '五', '六', '日'].map(x => `<span>${x}</span>`).join('');
+  const shown = new Set(segments.map(x => x.plan.id)).size;
+  const tbd = all.filter(p => !planRange(p)).length;
   return `<div class="card calendar">
     <div class="cal-head">
       <div class="gantt-nav">
@@ -100,9 +129,9 @@ function calendarHtml(all) {
         <button type="button" class="btn icon small" data-month="next" title="下个月">›</button>
         <button type="button" class="btn small" data-month="today">本月</button>
       </div>
-      <span class="cal-hint">本月 ${inMonth.length} 项 · 时间待定 ${tbd} 项 · 点日期可筛选下方列表</span>
+      <span class="cal-hint">本月 ${shown} 项 · 时间待定 ${tbd} 项 · 点日期筛选下方列表</span>
     </div>
-    <div class="cal-grid"><div class="cal-dow">${dow}</div><div class="cal-cells">${cells.join('')}</div></div>
+    <div class="cal-grid"><div class="cal-dow">${dow}</div><div class="cal-cells">${cells.join('')}<div class="cal-bars">${bars}</div></div></div>
   </div>`;
 }
 
@@ -110,31 +139,31 @@ function renderRow(plan) {
   const p = patternOf(plan);
   const pct = stagePct(plan);
   const mats = materialStats(plan);
-  const status = plan.status || '待安排';
-  const badgeCls = status === '已完成' ? 'done' : status === '待安排' ? 'idle' : '';
+  const status = plan.status || '未启动';
+  const badgeCls = status === '已完成' ? 'done' : status === '未启动' || status === '时间待定' ? 'idle' : '';
   const timeText = plan.dateTBD
     ? '时间待定'
     : (plan.startDate || plan.dueDate ? `${plan.startDate || ''} → ${plan.dueDate || ''}` : '未设时间');
-  const stages = STAGES();
+  const archived = isArchived(plan);
+  const steps = STAGES().slice(1);
   const idx = stageIndex(plan.stage);
 
-  return `<article class="card plan-row" data-id="${esc(plan.id)}">
+  return `<article class="card plan-row ${archived ? 'archived' : ''}" data-id="${esc(plan.id)}">
     <div class="plan-main">
       <div class="plan-top">
         <div class="plan-title">${esc(planTitle(plan))}${p ? ` <span class="sub">${esc(p['品牌'] || '')} · ${esc(p['款式'] || '')}</span>` : ''}</div>
-        <div class="progress-inline" title="材料准备 ${mats.done}/${mats.total}；计划进度 ${esc(plan.stage || '待开始')}">
+        <div class="progress-inline" title="材料准备 ${mats.done}/${mats.total}；计划进度 ${esc(plan.stage || '未开始')}">
           <div class="progress-cell short"><div class="progress-track"><i style="width:${mats.pct}%"></i></div></div>
           <div class="progress-cell long"><div class="progress-track"><i style="width:${pct}%"></i></div></div>
         </div>
       </div>
-      <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total} · 点此编辑</div>
+      <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total}${archived ? ' · 点此查看详情' : ' · 点此编辑'}</div>
       <div class="stage-stepper">
-        ${stages.map((s, i) => `<button type="button" class="step ${i <= idx ? 'done' : ''} ${i === idx ? 'current' : ''}" data-stage="${esc(s)}" data-plan="${esc(plan.id)}" title="设为${esc(s)}">${esc(s)}</button>`).join('')}
+        ${archived ? '<span class="archived-tag">已归档 · 纸样已标记做过</span>' : steps.map((s, i) => `<button type="button" class="step ${i + 1 <= idx ? 'done' : ''} ${i + 1 === idx ? 'current' : ''}" data-stage="${esc(s)}" data-plan="${esc(plan.id)}" title="设为${esc(s)}">${esc(s)}</button>`).join('')}
+        ${!archived && canArchive(plan) ? `<button type="button" class="archive-btn" data-archive="${esc(plan.id)}">完成归档</button>` : ''}
       </div>
     </div>
-    <div class="plan-right">
-      <span class="badge ${badgeCls}">${esc(plan.stage || '待开始')}</span>
-    </div>
+    <div class="plan-right"><span class="badge ${badgeCls}">${esc(status)}</span></div>
   </article>`;
 }
 
@@ -146,7 +175,7 @@ export function renderPlans(container, app) {
     return Boolean(r && r.start <= state.day && r.end >= state.day);
   };
   const list = all.filter(p => {
-    if (state.status && (p.status || '待安排') !== state.status) return false;
+    if (state.status && (p.status || '未启动') !== state.status) return false;
     if (state.category) {
       const cats = patternOf(p)?.['分类'] || [];
       if (!cats.includes(state.category)) return false;
@@ -156,21 +185,22 @@ export function renderPlans(container, app) {
     const d = stagePct(b) - stagePct(a);
     return d || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
   });
-  const doing = all.filter(p => p.status === '进行中').length;
-  const done = all.filter(p => p.status === '已完成').length;
-  const tbd = all.filter(p => p.dateTBD).length;
+  const counts = {
+    未启动: all.filter(p => (p.status || '未启动') === '未启动').length,
+    进行中: all.filter(p => p.status === '进行中').length,
+    已完成: all.filter(p => p.status === '已完成').length,
+    时间待定: all.filter(p => p.status === '时间待定').length,
+  };
   const categories = store.config.options?.['分类'] || [];
 
   container.innerHTML = `
     <div class="page-head">
-      <div><h1>计划</h1><p>从数据库详情创建；记录时间、材料与进度</p></div>
+      <div><h1>计划</h1><p>从数据库详情创建；点步骤即可更新进度，材料与步骤齐备后可归档</p></div>
     </div>
     ${calendarHtml(all)}
     <div class="stats">
       <div class="card stat"><div class="num">${all.length}</div><div class="label">全部计划</div><div class="bar"><i style="width:${all.length ? 100 : 0}%"></i></div></div>
-      <div class="card stat"><div class="num">${doing}</div><div class="label">进行中</div><div class="bar"><i style="width:${all.length ? doing / all.length * 100 : 0}%"></i></div></div>
-      <div class="card stat"><div class="num">${done}</div><div class="label">已完成</div><div class="bar"><i style="width:${all.length ? done / all.length * 100 : 0}%"></i></div></div>
-      <div class="card stat"><div class="num">${tbd}</div><div class="label">时间待定</div><div class="bar"><i style="width:${all.length ? tbd / all.length * 100 : 0}%"></i></div></div>
+      ${STATUSES().map(s => `<div class="card stat"><div class="num">${counts[s] || 0}</div><div class="label">${esc(s)}</div><div class="bar"><i style="width:${all.length ? (counts[s] || 0) / all.length * 100 : 0}%"></i></div></div>`).join('')}
     </div>
     <div class="card toolbar">
       <div class="filter-chips" id="statusChips">
@@ -222,22 +252,51 @@ export function renderPlans(container, app) {
       const plan = store.plans.find(p => p.id === btn.dataset.plan);
       const nextStage = btn.dataset.stage;
       if (!plan || plan.stage === nextStage) return;
+      if (isArchived(plan)) { toast('已归档计划请点开查看详情', 'error'); return; }
       if (!store.canWrite) { toast('当前只读，请先在配置页连接令牌', 'error'); return; }
       const before = [...(plan.timeline || [])];
       const oldStage = plan.stage;
       const oldStatus = plan.status;
       plan.timeline = [...before, { at: nowISO(), stage: nextStage, note: '' }];
       plan.stage = nextStage;
-      plan.status = statusAfterStage(plan, nextStage);
+      plan.status = deriveStatus(plan, nextStage, plan.dateTBD);
       plan.updatedAt = nowISO();
       renderPlans(container, app);
       try {
         await store.save('plans', `更新进度：${planTitle(plan)} → ${nextStage}`);
-        toast(nextStage === '完成' ? '已完成，状态同步为「已完成」' : '进度已更新', 'ok');
+        toast('进度已更新', 'ok');
       } catch (err) {
         plan.stage = oldStage;
         plan.status = oldStatus;
         plan.timeline = before;
+        toast(err.message, 'error');
+        renderPlans(container, app);
+      }
+    });
+  });
+  container.querySelectorAll('[data-archive]').forEach(btn => {
+    btn.addEventListener('click', async e => {
+      e.stopPropagation();
+      const plan = store.plans.find(p => p.id === btn.dataset.archive);
+      if (!plan || !canArchive(plan)) return;
+      if (!store.canWrite) { toast('当前只读，请先在配置页连接令牌', 'error'); return; }
+      const pattern = patternOf(plan);
+      const patternBefore = pattern ? pattern['做过'] : undefined;
+      const statusBefore = plan.status;
+      const timelineBefore = [...(plan.timeline || [])];
+      plan.timeline = [...timelineBefore, { at: nowISO(), stage: '归档', note: '材料齐备，步骤全部完成' }];
+      plan.status = '已完成';
+      plan.updatedAt = nowISO();
+      if (pattern) pattern['做过'] = true;
+      renderPlans(container, app);
+      try {
+        if (pattern) await store.save('patterns', `归档计划：${planTitle(plan)}，标记纸样做过`);
+        await store.save('plans', `归档计划：${planTitle(plan)}`);
+        toast('已归档，纸样已标记为做过', 'ok');
+      } catch (err) {
+        plan.status = statusBefore;
+        plan.timeline = timelineBefore;
+        if (pattern) pattern['做过'] = patternBefore;
         toast(err.message, 'error');
         renderPlans(container, app);
       }
@@ -258,7 +317,7 @@ export function openPlan(id, app, presetPatternId = null) {
   const plan = isNew
     ? {
         id: uid(), patternId: presetPatternId ?? null, startDate: '', dueDate: '',
-        dateTBD: false, status: '待安排', stage: '待开始', materials: [], note: '',
+        dateTBD: false, status: '未启动', stage: '未开始', materials: [], note: '',
         timeline: [], createdAt: nowISO(), updatedAt: nowISO(),
       }
     : store.plans.find(p => p.id === id);
@@ -276,18 +335,19 @@ export function openPlan(id, app, presetPatternId = null) {
       <div class="field full"><label>时间安排</label>
         <label style="display:flex;align-items:center;gap:7px;font-weight:400">
           <input type="checkbox" name="dateTBD" ${plan.dateTBD ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)">
-          时间待定（适合很久以后再做的纸样，不填具体日期）
+          时间待定（没有明确时间，暂时不排期）
         </label>
+        <div class="hint">状态会根据日期与进度自动判断：未启动 / 进行中 / 时间待定 / 已完成</div>
       </div>
       <div class="field" id="dateFields"><label>开始日期</label><input type="date" name="startDate" value="${esc(plan.startDate || '')}"></div>
       <div class="field" id="dateFields2"><label>目标完成日期</label><input type="date" name="dueDate" value="${esc(plan.dueDate || '')}"></div>
-      <div class="field"><label>状态</label><select name="status">${STATUSES().map(s => `<option ${s === plan.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
     </div>
     <div class="form-section">
-      <h3>进度阶段</h3>
+      <h3>进度步骤</h3>
       <div class="stage-picker" id="stagePicker">
         ${STAGES().map(s => `<button type="button" class="stage-btn ${s === plan.stage ? 'active' : ''}" data-stage="${esc(s)}">${esc(s)}</button>`).join('')}
       </div>
+      <div class="hint" style="margin-top:6px;color:var(--muted)">材料可与步骤并行准备；步骤全部完成且材料全部勾选后，回到列表点「完成归档」</div>
     </div>
     <div class="form-section">
       <h3>材料准备</h3>
@@ -304,7 +364,7 @@ export function openPlan(id, app, presetPatternId = null) {
     <div class="form-section">
       <h3>进度时间线</h3>
       <div class="timeline" id="timeline">
-        ${(plan.timeline || []).length ? plan.timeline.map(t => `<div class="tl-item"><div>${esc(t.stage || '更新')}${t.note ? ' · ' + esc(t.note) : ''}</div><div class="time">${esc(fmtTime(t.at))}</div></div>`).join('') : '<div style="color:var(--muted);font-size:12px">暂无记录，切换阶段会自动记录</div>'}
+        ${(plan.timeline || []).length ? plan.timeline.map(t => `<div class="tl-item"><div>${esc(t.stage || '更新')}${t.note ? ' · ' + esc(t.note) : ''}</div><div class="time">${esc(fmtTime(t.at))}</div></div>`).join('') : '<div style="color:var(--muted);font-size:12px">暂无记录，切换步骤会自动记录</div>'}
       </div>
     </div>`;
 
@@ -390,18 +450,14 @@ export function openPlan(id, app, presetPatternId = null) {
     if (startDate === null || dueDate === null) { toast('日期格式请写成年-月-日，例如 2026-12-20', 'error'); return; }
     const materials = materialsRoot._items.filter(m => m.text.trim()).map(m => ({ text: m.text.trim(), done: m.done }));
     const timeline = [...(plan.timeline || [])];
-    const stageChanged = stage !== plan.stage;
-    if (stageChanged) timeline.push({ at: nowISO(), stage, note: '' });
-    const status = stageChanged
-      ? statusAfterStage(plan, stage)
-      : body.querySelector('[name="status"]').value;
+    if (stage !== plan.stage) timeline.push({ at: nowISO(), stage, note: '' });
     const next = {
       ...plan,
       patternId,
       startDate,
       dueDate,
       dateTBD,
-      status,
+      status: deriveStatus(plan, stage, dateTBD),
       stage,
       materials,
       note: body.querySelector('[name="note"]').value,

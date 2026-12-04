@@ -11,15 +11,32 @@ const FILES = {
   config: 'config.json',
 };
 
+const NEW_STAGES = ['未开始', '裁布', '缝纫', '熨烫清洗', '收尾'];
+const NEW_STATUSES = ['未启动', '进行中', '已完成', '时间待定'];
+
+function normalizePlan(plan) {
+  const p = { ...plan };
+  const oldStage = p.stage;
+  if (!NEW_STAGES.includes(p.stage)) p.stage = (oldStage === '待开始' || oldStage === '完成') ? (oldStage === '完成' ? '收尾' : '未开始') : '未开始';
+  const oldStatus = p.status;
+  if (!NEW_STATUSES.includes(p.status)) {
+    if (oldStatus === '已完成') p.status = '已完成';
+    else if (NEW_STAGES.indexOf(p.stage) > 0) p.status = '进行中';
+    else p.status = p.dateTBD ? '时间待定' : '未启动';
+  }
+  if (p.dateTBD && (p.status === '未启动' || p.status === '时间待定')) p.status = '时间待定';
+  return p;
+}
+
 const DEFAULT_CONFIG = {
-  version: 1,
+  version: 4,
   updatedAt: '',
   options: { 品牌: [], 分类: [], 款式: [], 季节: [], 尺码: [], 标签: [] },
   fixed: {
     教程: ['有', '无', '未知'],
     拥有形态: ['电子版', '纸质版'],
-    计划阶段: ['待开始', '裁布', '缝纫', '熨烫清洗', '完成'],
-    计划状态: ['待安排', '进行中', '已完成', '搁置', '放弃'],
+    计划阶段: NEW_STAGES,
+    计划状态: NEW_STATUSES,
   },
   hints: {},
 };
@@ -81,7 +98,7 @@ class Store {
     const cached = readLS(LS_CACHE);
     if (!cached) return false;
     this.patterns = cached.patterns || [];
-    this.plans = cached.plans || [];
+    this.plans = (cached.plans || []).map(normalizePlan);
     this.config = cached.config || structuredClone(DEFAULT_CONFIG);
     this.config.options = { ...DEFAULT_CONFIG.options, ...(this.config.options || {}) };
     this.config.fixed = { ...DEFAULT_CONFIG.fixed, ...(this.config.fixed || {}) };
@@ -118,7 +135,7 @@ class Store {
         this.shas[kind] = sha;
       }
       this.patterns = next.patterns?.records || [];
-      this.plans = next.plans?.records || [];
+      this.plans = (next.plans?.records || []).map(normalizePlan);
       this.config = { ...structuredClone(DEFAULT_CONFIG), ...(next.config || {}) };
       this.config.options = { ...DEFAULT_CONFIG.options, ...(this.config.options || {}) };
       this.config.fixed = { ...DEFAULT_CONFIG.fixed, ...(this.config.fixed || {}) };
