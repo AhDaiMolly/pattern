@@ -54,7 +54,7 @@ class Store {
     this.owner = repoCfg.owner || 'AhDaiMolly';
     this.repoName = repoCfg.repo || 'patterndata';
     this.token = localStorage.getItem(LS_TOKEN) || '';
-    this.api = null;
+    this.api = this.token ? new GithubApi(this.owner, this.repoName, this.token) : null;
     this.patterns = [];
     this.plans = [];
     this.config = structuredClone(DEFAULT_CONFIG);
@@ -82,7 +82,12 @@ class Store {
     this.api = this.token ? new GithubApi(this.owner, this.repoName, this.token) : null;
   }
 
-  get connected() { return Boolean(this.api); }
+  get connected() {
+    // 令牌从本地恢复后可能没有即时重建 API 客户端，这里做惰性兜底，
+    // 保证刷新页面或切换页面后不会因为 api 为空而误判为「未连接」。
+    if (!this.api && this.token) this.api = new GithubApi(this.owner, this.repoName, this.token);
+    return Boolean(this.api);
+  }
   get canWrite() { return this.connected && !this.offline; }
 
   cacheSnapshot() {

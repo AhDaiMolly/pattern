@@ -4,7 +4,7 @@ import { openModal, closeModal } from './modal.js';
 
 const STAGES = () => store.config.fixed?.['计划阶段'] || ['未开始', '裁布', '缝纫', '熨烫清洗', '收尾'];
 const STATUSES = () => store.config.fixed?.['计划状态'] || ['未启动', '进行中', '已完成', '时间待定'];
-const state = { status: '', category: '', month: '', day: '' };
+const state = { status: '进行中', category: '', month: '', day: '' };
 
 function patternOf(plan) { return store.patterns.find(p => p.id === plan.patternId); }
 function stageIndex(stage) {
@@ -31,6 +31,11 @@ function deriveStatus(plan, stage, dateTBD) {
   return dateTBD ? '时间待定' : '未启动';
 }
 function pad(n) { return String(n).padStart(2, '0'); }
+function nextDay(s) {
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + 1);
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+}
 function normalizeDate(v) {
   const s = String(v || '').trim();
   if (!s) return '';
@@ -84,6 +89,22 @@ function calendarHtml(all) {
     const ra = planRange(a), rb = planRange(b);
     return ra.start.localeCompare(rb.start) || stagePct(b) - stagePct(a);
   });
+  // 为时间窗相邻/重叠的任务分配不同颜色；已完成统一用浅绿色。
+  const PALETTE_SIZE = 6;
+  const colorOf = new Map();
+  const placed = [];
+  for (const plan of sorted) {
+    const r = planRange(plan);
+    const forbidden = new Set();
+    for (const q of placed) {
+      if (r.start <= nextDay(q.end) && nextDay(r.end) >= q.start) forbidden.add(q.color);
+    }
+    let color = 0;
+    while (color < PALETTE_SIZE && forbidden.has(color)) color++;
+    if (color >= PALETTE_SIZE) color = placed.length % PALETTE_SIZE;
+    colorOf.set(plan.id, color);
+    placed.push({ start: r.start, end: r.end, color });
+  }
   for (const plan of sorted) {
     const r = planRange(plan);
     if (r.end < dayKey(1) || r.start > dayKey(days)) continue;
@@ -101,7 +122,7 @@ function calendarHtml(all) {
     } else laneEnds[lane] = lastIdx;
 
     const status = plan.status || '未启动';
-    const cls = status === '已完成' ? ' done' : status === '未启动' || status === '时间待定' ? ' idle' : '';
+    const cls = status === '已完成' ? ' done' : ` c${(colorOf.get(plan.id) ?? 0) + 1}`;
     for (let w = Math.floor(firstIdx / 7); w <= Math.floor(lastIdx / 7); w++) {
       const s = Math.max(firstIdx, w * 7);
       const e = Math.min(lastIdx, w * 7 + 6);
@@ -129,7 +150,7 @@ function calendarHtml(all) {
         <button type="button" class="btn icon small" data-month="next" title="下个月">›</button>
         <button type="button" class="btn small" data-month="today">本月</button>
       </div>
-      <span class="cal-hint">本月 ${shown} 项 · 时间待定 ${tbd} 项 · 点日期筛选下方列表</span>
+      <span class="cal-hint">本月 ${shown} 项 · 时间待定 ${tbd} 项 · 点日期筛选下方列表（按日期时忽略状态筛选）</span>
     </div>
     <div class="cal-grid"><div class="cal-dow">${dow}</div><div class="cal-cells">${cells.join('')}<div class="cal-bars">${bars}</div></div></div>
   </div>`;
@@ -175,7 +196,7 @@ export function renderPlans(container, app) {
     return Boolean(r && r.start <= state.day && r.end >= state.day);
   };
   const list = all.filter(p => {
-    if (state.status && (p.status || '未启动') !== state.status) return false;
+    if (state.status && !state.day && (p.status || '未启动') !== state.status) return false;
     if (state.category) {
       const cats = patternOf(p)?.['分类'] || [];
       if (!cats.includes(state.category)) return false;
@@ -215,7 +236,7 @@ export function renderPlans(container, app) {
       <span class="count">显示 ${list.length} / ${all.length}</span>
     </div>
     <div class="plan-list" id="planList">
-      ${list.length ? list.map(renderRow).join('') : '<div class="card empty"><div class="big">◇</div>还没有计划。到数据库打开任意纸样，点「创建计划」</div>'}
+      ${list.length ? list.map(renderRow).join('') : `<div class="card empty"><div class="big">◇</div>${state.status === '进行中' && !state.day && all.length ? '当前没有进行中的计划。点上方「全部」可查看其他状态。' : '还没有符合条件的计划。到数据库打开任意纸样，点「创建计划」'}</div>`}
     </div>`;
 
   container.querySelectorAll('[data-month]').forEach(btn => {

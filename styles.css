@@ -314,15 +314,21 @@ select { cursor: pointer; }
 .cal-bars { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .cal-task {
   position: absolute; height: 14px; line-height: 14px; padding: 0 5px;
-  font-size: 10px; border-radius: 2px; background: var(--accent); color: #fff;
+  font-size: 10px; border-radius: 2px; background: #e6d49f; color: #5b5136;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; pointer-events: auto;
   box-sizing: border-box;
 }
 .cal-task.start { border-radius: 5px 2px 2px 5px; }
 .cal-task.end { border-radius: 2px 5px 5px 2px; }
 .cal-task.start.end { border-radius: 5px; }
-.cal-task.done { background: var(--ok); }
-.cal-task.idle { background: var(--border-strong); color: var(--text); }
+/* 低饱和度配色：相邻任务不同色；不使用灰色，避免误认为已完成 */
+.cal-task.c1 { background: #e6d49f; color: #5b5136; } /* 浅黄 */
+.cal-task.c2 { background: #a8bfd0; color: #334b5c; } /* 暗蓝 */
+.cal-task.c3 { background: #cdbcd2; color: #51445a; } /* 浅紫 */
+.cal-task.c4 { background: #dcc0ad; color: #614a3a; } /* 浅橙 */
+.cal-task.c5 { background: #b7d0c7; color: #3d5b51; } /* 浅青 */
+.cal-task.c6 { background: #d3c4b0; color: #5a4f3e; } /* 浅褐 */
+.cal-task.done { background: #c9e2cf; color: #3c6649; } /* 已完成：浅绿 */
 
 /* ---------- toast ---------- */
 .toast-root { position: fixed; right: 20px; bottom: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }

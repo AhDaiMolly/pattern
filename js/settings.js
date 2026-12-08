@@ -181,7 +181,7 @@ function renderRepo() {
       </div>
       <div class="form-section">
         <div class="hint" style="color:var(--muted)">
-          当前状态：${store.status === 'ready' ? '已连接' : store.status === 'error' ? '连接失败' : '未连接'}<br>
+          当前状态：${!store.token ? '未连接（未配置令牌）' : store.status === 'ready' ? '已连接' : store.status === 'error' ? '连接失败（当前显示离线缓存）' : '令牌已保存，点击「保存并重新载入」同步'}<br>
           ${store.error ? '最近错误：' + esc(store.error) + '<br>' : ''}
           数据仓地址：https://github.com/${esc(store.owner)}/${esc(store.repoName)}
         </div>
