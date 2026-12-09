@@ -208,7 +208,16 @@ export function renderPlans(container, app) {
   };
   const list = all.filter(p => matchesFilter(p) && inDay(p)).sort((a, b) => {
     const d = stagePct(b) - stagePct(a);
-    return d || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    if (d) return d;
+    // 进度相同：排期早的在前；时间待定（无日期）排最后；再以更新时间兜底。
+    const ta = planRange(a)?.start || '';
+    const tb = planRange(b)?.start || '';
+    if (ta !== tb) {
+      if (!ta) return 1;
+      if (!tb) return -1;
+      return ta.localeCompare(tb);
+    }
+    return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
   });
   // 甘特图跟随同一组筛选条件（状态、分类），但不受日期点选收窄，保持整月概览。
   const ganttPlans = all.filter(matchesFilter);
