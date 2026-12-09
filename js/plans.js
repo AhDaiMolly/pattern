@@ -137,7 +137,9 @@ function calendarHtml(all) {
     const left = x.col / 7 * 100;
     const width = x.span / 7 * 100;
     const title = `${planTitle(x.plan)}｜${x.from || ''}${x.from && x.to ? ' → ' : ''}${x.to || ''}｜${x.plan.stage || ''}`;
-    return `<span class="cal-task${x.cls}${x.edge}${x.active ? ' active' : ''}" style="left:${left}%;width:${width}%;top:calc(${x.w} * var(--cal-cell-h) + var(--cal-bar-top) + ${x.lane * 16}px)" data-open="${esc(x.plan.id)}" title="${esc(title)}">${esc(planTitle(x.plan))}</span>`;
+    // 跨周拆成多行色条，只有起始周显示名称，后续周保持纯色条以免重复。
+    const label = x.from ? esc(planTitle(x.plan)) : '';
+    return `<span class="cal-task${x.cls}${x.edge}${x.active ? ' active' : ''}" style="left:${left}%;width:${width}%;top:calc(${x.w} * var(--cal-cell-h) + var(--cal-bar-top) + ${x.lane * 16}px)" data-open="${esc(x.plan.id)}" title="${esc(title)}">${label}</span>`;
   }).join('');
 
   const dow = ['一', '二', '三', '四', '五', '六', '日'].map(x => `<span>${x}</span>`).join('');
