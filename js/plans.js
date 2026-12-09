@@ -206,39 +206,31 @@ export function renderPlans(container, app) {
     const d = stagePct(b) - stagePct(a);
     return d || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
   });
-  const counts = {
-    未启动: all.filter(p => (p.status || '未启动') === '未启动').length,
-    进行中: all.filter(p => p.status === '进行中').length,
-    已完成: all.filter(p => p.status === '已完成').length,
-    时间待定: all.filter(p => p.status === '时间待定').length,
-  };
   const categories = store.config.options?.['分类'] || [];
 
   container.innerHTML = `
     <div class="page-head">
       <div><h1>计划</h1><p>从数据库详情创建；点步骤即可更新进度，材料与步骤齐备后可归档</p></div>
+      <div class="head-actions"><span class="count">显示 ${list.length} / ${all.length}</span></div>
     </div>
     <div class="overview">
-      <div class="stats">
-        <div class="card stat"><div class="num">${all.length}</div><div class="label">全部计划</div><div class="bar"><i style="width:${all.length ? 100 : 0}%"></i></div></div>
-        ${STATUSES().map(s => `<div class="card stat"><div class="num">${counts[s] || 0}</div><div class="label">${esc(s)}</div><div class="bar"><i style="width:${all.length ? (counts[s] || 0) / all.length * 100 : 0}%"></i></div></div>`).join('')}
+      <div class="plan-pane">
+        <div class="card toolbar">
+          <div class="filter-chips" id="statusChips">
+            <button type="button" class="filter-chip ${state.status === '' ? 'active' : ''}" data-status="">全部</button>
+            ${STATUSES().map(s => `<button type="button" class="filter-chip ${state.status === s ? 'active' : ''}" data-status="${esc(s)}">${esc(s)}</button>`).join('')}
+          </div>
+          <select id="filterCategory" title="分类">
+            <option value="">分类：全部</option>
+            ${categories.map(c => `<option value="${esc(c)}" ${state.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+          </select>
+          ${state.day ? `<button type="button" class="btn small" id="clearDay">日期 ${esc(state.day)} ×</button>` : ''}
+        </div>
+        <div class="plan-list" id="planList">
+          ${list.length ? list.map(renderRow).join('') : `<div class="card empty"><div class="big">◇</div>${state.status === '进行中' && !state.day && all.length ? '当前没有进行中的计划。点上方「全部」可查看其他状态。' : '还没有符合条件的计划。到数据库打开任意纸样，点「创建计划」'}</div>`}
+        </div>
       </div>
       ${calendarHtml(all)}
-    </div>
-    <div class="card toolbar">
-      <div class="filter-chips" id="statusChips">
-        <button type="button" class="filter-chip ${state.status === '' ? 'active' : ''}" data-status="">全部</button>
-        ${STATUSES().map(s => `<button type="button" class="filter-chip ${state.status === s ? 'active' : ''}" data-status="${esc(s)}">${esc(s)}</button>`).join('')}
-      </div>
-      <select id="filterCategory" title="分类">
-        <option value="">分类：全部</option>
-        ${categories.map(c => `<option value="${esc(c)}" ${state.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-      </select>
-      ${state.day ? `<button type="button" class="btn small" id="clearDay">日期 ${esc(state.day)} ×</button>` : ''}
-      <span class="count">显示 ${list.length} / ${all.length}</span>
-    </div>
-    <div class="plan-list" id="planList">
-      ${list.length ? list.map(renderRow).join('') : `<div class="card empty"><div class="big">◇</div>${state.status === '进行中' && !state.day && all.length ? '当前没有进行中的计划。点上方「全部」可查看其他状态。' : '还没有符合条件的计划。到数据库打开任意纸样，点「创建计划」'}</div>`}
     </div>`;
 
   container.querySelectorAll('[data-month]').forEach(btn => {

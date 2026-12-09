@@ -111,30 +111,18 @@ a { color: var(--accent); text-decoration: none; }
 .stat .bar { height: 4px; background: var(--bg-soft); border-radius: 3px; margin-top: 9px; overflow: hidden; }
 .stat .bar i { display: block; height: 100%; background: var(--accent); }
 
-/* ---------- overview: 状态看板 + 甘特图并排 ---------- */
+/* ---------- overview: 计划列表 + 甘特图各占一半 ---------- */
 .overview {
-  display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 2.15fr);
-  gap: 16px; align-items: stretch; margin-bottom: 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px; align-items: start; margin-bottom: 16px;
 }
-.overview .stats {
-  display: flex; flex-direction: column; justify-content: space-between;
-  gap: 10px; margin-bottom: 0;
-}
-.overview .stat {
-  display: grid; grid-template-columns: 1fr auto; align-items: center;
-  column-gap: 10px; padding: 9px 13px;
-}
-.overview .stat .label { grid-column: 1; grid-row: 1; margin: 0; }
-.overview .stat .num { grid-column: 2; grid-row: 1; font-size: 20px; }
-.overview .stat .bar { grid-column: 1 / -1; grid-row: 2; margin-top: 7px; }
+.overview .plan-pane { min-width: 0; }
+.overview .toolbar { margin-bottom: 12px; }
+.head-actions .count { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .overview .calendar { margin-bottom: 0; min-width: 0; }
 
 @media (max-width: 960px) {
   .overview { grid-template-columns: 1fr; }
-  .overview .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
-  .overview .stat { display: block; padding: 13px 15px; }
-  .overview .stat .label { margin-top: 3px; }
-  .overview .stat .bar { margin-top: 9px; }
   .overview .calendar { margin-bottom: 16px; }
 }
 
