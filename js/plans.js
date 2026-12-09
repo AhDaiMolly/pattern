@@ -218,10 +218,12 @@ export function renderPlans(container, app) {
     <div class="page-head">
       <div><h1>计划</h1><p>从数据库详情创建；点步骤即可更新进度，材料与步骤齐备后可归档</p></div>
     </div>
-    ${calendarHtml(all)}
-    <div class="stats">
-      <div class="card stat"><div class="num">${all.length}</div><div class="label">全部计划</div><div class="bar"><i style="width:${all.length ? 100 : 0}%"></i></div></div>
-      ${STATUSES().map(s => `<div class="card stat"><div class="num">${counts[s] || 0}</div><div class="label">${esc(s)}</div><div class="bar"><i style="width:${all.length ? (counts[s] || 0) / all.length * 100 : 0}%"></i></div></div>`).join('')}
+    <div class="overview">
+      <div class="stats">
+        <div class="card stat"><div class="num">${all.length}</div><div class="label">全部计划</div><div class="bar"><i style="width:${all.length ? 100 : 0}%"></i></div></div>
+        ${STATUSES().map(s => `<div class="card stat"><div class="num">${counts[s] || 0}</div><div class="label">${esc(s)}</div><div class="bar"><i style="width:${all.length ? (counts[s] || 0) / all.length * 100 : 0}%"></i></div></div>`).join('')}
+      </div>
+      ${calendarHtml(all)}
     </div>
     <div class="card toolbar">
       <div class="filter-chips" id="statusChips">
