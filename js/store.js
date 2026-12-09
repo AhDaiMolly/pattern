@@ -12,19 +12,15 @@ const FILES = {
 };
 
 const NEW_STAGES = ['未开始', '裁布', '缝纫', '熨烫清洗', '收尾'];
-const NEW_STATUSES = ['未启动', '进行中', '已完成', '时间待定'];
+const NEW_STATUSES = ['进行中', '已完成', '时间待定'];
 
 function normalizePlan(plan) {
   const p = { ...plan };
   const oldStage = p.stage;
   if (!NEW_STAGES.includes(p.stage)) p.stage = (oldStage === '待开始' || oldStage === '完成') ? (oldStage === '完成' ? '收尾' : '未开始') : '未开始';
-  const oldStatus = p.status;
-  if (!NEW_STATUSES.includes(p.status)) {
-    if (oldStatus === '已完成') p.status = '已完成';
-    else if (NEW_STAGES.indexOf(p.stage) > 0) p.status = '进行中';
-    else p.status = p.dateTBD ? '时间待定' : '未启动';
-  }
-  if (p.dateTBD && (p.status === '未启动' || p.status === '时间待定')) p.status = '时间待定';
+  // 状态只由时间安排决定，不再按阶段进度推导：有具体日期即进行中，否则时间待定；归档保留已完成。
+  const hasDate = !p.dateTBD && Boolean(String(p.startDate || '').trim() || String(p.dueDate || '').trim());
+  if (p.status !== '已完成') p.status = hasDate ? '进行中' : '时间待定';
   return p;
 }
 

@@ -3,7 +3,7 @@ import { esc, fmtTime, toast, confirmBox, nowISO, uid, debounce } from './utils.
 import { openModal, closeModal } from './modal.js';
 
 const STAGES = () => store.config.fixed?.['计划阶段'] || ['未开始', '裁布', '缝纫', '熨烫清洗', '收尾'];
-const STATUSES = () => store.config.fixed?.['计划状态'] || ['未启动', '进行中', '已完成', '时间待定'];
+const STATUSES = () => store.config.fixed?.['计划状态'] || ['进行中', '已完成', '时间待定'];
 const state = { status: '进行中', category: '', month: '', day: '' };
 
 function patternOf(plan) { return store.patterns.find(p => p.id === plan.patternId); }
@@ -25,10 +25,10 @@ function canArchive(plan) {
   const mats = materialStats(plan);
   return !isArchived(plan) && stageIndex(plan.stage) === STAGES().length - 1 && mats.done === mats.total;
 }
-function deriveStatus(plan, stage, dateTBD) {
+function deriveStatus(plan, _stage, dateTBD) {
   if (isArchived(plan)) return '已完成';
-  if (stageIndex(stage) > 0) return '进行中';
-  return dateTBD ? '时间待定' : '未启动';
+  const hasDate = !dateTBD && Boolean(String(plan.startDate || '').trim() || String(plan.dueDate || '').trim());
+  return hasDate ? '进行中' : '时间待定';
 }
 function pad(n) { return String(n).padStart(2, '0'); }
 function nextDay(s) {
@@ -121,7 +121,7 @@ function calendarHtml(all) {
       }
     } else laneEnds[lane] = lastIdx;
 
-    const status = plan.status || '未启动';
+    const status = plan.status || '时间待定';
     const cls = status === '已完成' ? ' done' : ` c${(colorOf.get(plan.id) ?? 0) + 1}`;
     for (let w = Math.floor(firstIdx / 7); w <= Math.floor(lastIdx / 7); w++) {
       const s = Math.max(firstIdx, w * 7);
@@ -163,8 +163,8 @@ function renderRow(plan) {
   const p = patternOf(plan);
   const pct = stagePct(plan);
   const mats = materialStats(plan);
-  const status = plan.status || '未启动';
-  const badgeCls = status === '已完成' ? 'done' : status === '未启动' || status === '时间待定' ? 'idle' : '';
+  const status = plan.status || '时间待定';
+  const badgeCls = status === '已完成' ? 'done' : status === '时间待定' ? 'idle' : '';
   const timeText = plan.dateTBD
     ? '时间待定'
     : (plan.startDate || plan.dueDate ? `${plan.startDate || ''} → ${plan.dueDate || ''}` : '未设时间');
@@ -199,7 +199,7 @@ export function renderPlans(container, app) {
     return Boolean(r && r.start <= state.day && r.end >= state.day);
   };
   const matchesFilter = (p) => {
-    if (state.status && !state.day && (p.status || '未启动') !== state.status) return false;
+    if (state.status && !state.day && (p.status || '时间待定') !== state.status) return false;
     if (state.category) {
       const cats = patternOf(p)?.['分类'] || [];
       if (!cats.includes(state.category)) return false;
@@ -338,7 +338,7 @@ export function openPlan(id, app, presetPatternId = null) {
   const plan = isNew
     ? {
         id: uid(), patternId: presetPatternId ?? null, startDate: '', dueDate: '',
-        dateTBD: false, status: '未启动', stage: '未开始', materials: [], note: '',
+        dateTBD: false, status: '时间待定', stage: '未开始', materials: [], note: '',
         timeline: [], createdAt: nowISO(), updatedAt: nowISO(),
       }
     : store.plans.find(p => p.id === id);
@@ -358,7 +358,7 @@ export function openPlan(id, app, presetPatternId = null) {
           <input type="checkbox" name="dateTBD" ${plan.dateTBD ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)">
           时间待定（没有明确时间，暂时不排期）
         </label>
-        <div class="hint">状态会根据日期与进度自动判断：未启动 / 进行中 / 时间待定 / 已完成</div>
+        <div class="hint">状态由时间安排决定：填了具体日期即为进行中（进度从 0% 开始），勾选时间待定则暂不排期；归档后为已完成</div>
       </div>
       <div class="field" id="dateFields"><label>开始日期</label><input type="date" name="startDate" value="${esc(plan.startDate || '')}"></div>
       <div class="field" id="dateFields2"><label>目标完成日期</label><input type="date" name="dueDate" value="${esc(plan.dueDate || '')}"></div>
