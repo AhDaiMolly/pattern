@@ -44,16 +44,21 @@ function filtered() {
   return [...list].sort((a, b) => String(a['名称'] || '').localeCompare(String(b['名称'] || ''), 'zh-CN'));
 }
 
-function rowHtml(r) {
+function rowHtml(r, plannedIds) {
   const cats = (r['分类'] || []).map(c => `<span class="chip">${esc(c)}</span>`).join('') || '<span class="muted-dash">—</span>';
   const tags = (r['标签'] || []).map(c => `<span class="chip accent">${esc(c)}</span>`).join('') || '<span class="muted-dash">—</span>';
+  // 只要被任意计划引用（不论排期或状态）就标记「在计划中」，与「做过」可并存。
+  const badges = [
+    plannedIds.has(Number(r.id)) ? '<span class="chip accent">在计划中</span>' : '',
+    r['做过'] ? '<span class="chip ok">做过</span>' : '',
+  ].filter(Boolean).join('') || '<span class="muted-dash">—</span>';
   return `<div class="pattern-row" data-id="${r.id}">
     <div class="pr-name" title="${esc(r['名称'])}">${esc(r['名称'] || '（未命名）')}</div>
     <div class="pr-brand" title="${esc(r['品牌'])}">${esc(r['品牌'] || '—')}</div>
     <div class="pr-cats">${cats}</div>
     <div class="pr-style" title="${esc(r['款式'])}">${esc(r['款式'] || '—')}</div>
     <div class="pr-tags">${tags}</div>
-    <div class="pr-status">${r['做过'] ? '<span class="chip ok">做过</span>' : '<span class="muted-dash">—</span>'}</div>
+    <div class="pr-status">${badges}</div>
   </div>`;
 }
 
@@ -127,8 +132,9 @@ export function renderPatterns(container, app) {
       ${distHtml('款式 Top 6', countBy(list, r => r['款式']), total)}
       ${distHtml('品牌 Top 6', countBy(list, r => r['品牌']), total)}
     </div>`;
+    const plannedIds = new Set(store.plans.map(p => Number(p.patternId)));
     rows.innerHTML = list.length
-      ? list.map(rowHtml).join('')
+      ? list.map(r => rowHtml(r, plannedIds)).join('')
       : '<div class="empty"><div class="big">◇</div>没有匹配的纸样</div>';
     rows.querySelectorAll('.pattern-row').forEach(row => {
       row.addEventListener('click', () => openPattern(Number(row.dataset.id), app));
