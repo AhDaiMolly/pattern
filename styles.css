@@ -344,6 +344,7 @@ select { cursor: pointer; }
 .cal-task.c5 { background: #b7d0c7; color: #3d5b51; } /* 浅青 */
 .cal-task.c6 { background: #d3c4b0; color: #5a4f3e; } /* 浅褐 */
 .cal-task.done { background: #c9e2cf; color: #3c6649; } /* 已完成：浅绿 */
+.cal-task.active { outline: 2px solid var(--accent-dark); outline-offset: 1px; z-index: 3; } /* 选中日期覆盖的任务 */
 
 /* ---------- toast ---------- */
 .toast-root { position: fixed; right: 20px; bottom: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }

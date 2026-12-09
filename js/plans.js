@@ -129,14 +129,15 @@ function calendarHtml(all) {
       const col = s % 7;
       const span = e - s + 1;
       const edge = (s === firstIdx ? ' start' : '') + (e === lastIdx ? ' end' : '');
-      segments.push({ plan, w, lane, col, span, cls, edge, from: s === firstIdx ? from : '', to: e === lastIdx ? to : '' });
+      const active = Boolean(state.day && r.start <= state.day && r.end >= state.day);
+      segments.push({ plan, w, lane, col, span, cls, edge, active, from: s === firstIdx ? from : '', to: e === lastIdx ? to : '' });
     }
   }
   const bars = segments.map(x => {
     const left = x.col / 7 * 100;
     const width = x.span / 7 * 100;
     const title = `${planTitle(x.plan)}｜${x.from || ''}${x.from && x.to ? ' → ' : ''}${x.to || ''}｜${x.plan.stage || ''}`;
-    return `<span class="cal-task${x.cls}${x.edge}" style="left:${left}%;width:${width}%;top:calc(${x.w} * var(--cal-cell-h) + var(--cal-bar-top) + ${x.lane * 16}px)" data-open="${esc(x.plan.id)}" title="${esc(title)}">${esc(planTitle(x.plan))}</span>`;
+    return `<span class="cal-task${x.cls}${x.edge}${x.active ? ' active' : ''}" style="left:${left}%;width:${width}%;top:calc(${x.w} * var(--cal-cell-h) + var(--cal-bar-top) + ${x.lane * 16}px)" data-open="${esc(x.plan.id)}" title="${esc(title)}">${esc(planTitle(x.plan))}</span>`;
   }).join('');
 
   const dow = ['一', '二', '三', '四', '五', '六', '日'].map(x => `<span>${x}</span>`).join('');
@@ -150,7 +151,7 @@ function calendarHtml(all) {
         <button type="button" class="btn icon small" data-month="next" title="下个月">›</button>
         <button type="button" class="btn small" data-month="today">本月</button>
       </div>
-      <span class="cal-hint">本月 ${shown} 项 · 时间待定 ${tbd} 项 · 点日期筛选下方列表（按日期时忽略状态筛选）</span>
+      <span class="cal-hint">本月 ${shown} 项 · 时间待定 ${tbd} 项 · 点日期筛选左侧列表（按日期时忽略状态筛选）</span>
     </div>
     <div class="cal-grid"><div class="cal-dow">${dow}</div><div class="cal-cells">${cells.join('')}<div class="cal-bars">${bars}</div></div></div>
   </div>`;
@@ -195,17 +196,20 @@ export function renderPlans(container, app) {
     const r = planRange(plan);
     return Boolean(r && r.start <= state.day && r.end >= state.day);
   };
-  const list = all.filter(p => {
+  const matchesFilter = (p) => {
     if (state.status && !state.day && (p.status || '未启动') !== state.status) return false;
     if (state.category) {
       const cats = patternOf(p)?.['分类'] || [];
       if (!cats.includes(state.category)) return false;
     }
-    return inDay(p);
-  }).sort((a, b) => {
+    return true;
+  };
+  const list = all.filter(p => matchesFilter(p) && inDay(p)).sort((a, b) => {
     const d = stagePct(b) - stagePct(a);
     return d || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
   });
+  // 甘特图跟随同一组筛选条件（状态、分类），但不受日期点选收窄，保持整月概览。
+  const ganttPlans = all.filter(matchesFilter);
   const categories = store.config.options?.['分类'] || [];
 
   container.innerHTML = `
@@ -230,7 +234,7 @@ export function renderPlans(container, app) {
           ${list.length ? list.map(renderRow).join('') : `<div class="card empty"><div class="big">◇</div>${state.status === '进行中' && !state.day && all.length ? '当前没有进行中的计划。点上方「全部」可查看其他状态。' : '还没有符合条件的计划。到数据库打开任意纸样，点「创建计划」'}</div>`}
         </div>
       </div>
-      ${calendarHtml(all)}
+      ${calendarHtml(ganttPlans)}
     </div>`;
 
   container.querySelectorAll('[data-month]').forEach(btn => {
