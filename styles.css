@@ -179,6 +179,14 @@ select { cursor: pointer; }
 .tag-chip:hover { border-color: var(--accent); }
 .tag-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 
+/* ---------- database filter panel ---------- */
+.filter-panel { padding: 10px 14px; margin-bottom: 16px; }
+.filter-row { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
+.filter-row + .filter-row { border-top: 1px solid var(--border); }
+.filter-row-label { flex: 0 0 44px; color: var(--muted); font-size: 12px; line-height: 22px; white-space: nowrap; }
+.filter-row .filter-chips { flex: 1; min-width: 0; gap: 5px; }
+.filter-row .filter-chip { padding: 3px 9px; font-size: 11px; border-radius: 6px; }
+
 /* ---------- status quick filter ---------- */
 .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 320px; }
 .filter-chip {

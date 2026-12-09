@@ -17,11 +17,13 @@ const state = {
 function opts(kind) { return store.config.options?.[kind] || []; }
 function fixed(kind) { return store.config.fixed?.[kind] || []; }
 
-function selectHtml(name, options, current) {
-  return `<select data-filter="${name}" title="${esc(FILTER_LABELS[name])}">
-    <option value="">${esc(FILTER_LABELS[name] || name)}：全部</option>
-    ${options.map(o => `<option value="${esc(o)}" ${String(current) === String(o) ? 'selected' : ''}>${esc(o)}</option>`).join('')}
-  </select>`;
+function filterRowHtml(key, label, options, current, labels = {}) {
+  if (!options.length) return '';
+  const buttons = [
+    `<button type="button" class="filter-chip ${current ? '' : 'active'}" data-filter-key="${esc(key)}" data-filter-val="">全部</button>`,
+    ...options.map(o => `<button type="button" class="filter-chip ${String(current) === String(o) ? 'active' : ''}" data-filter-key="${esc(key)}" data-filter-val="${esc(o)}">${esc(labels[o] || o)}</button>`),
+  ].join('');
+  return `<div class="filter-row"><span class="filter-row-label">${esc(label)}</span><div class="filter-chips">${buttons}</div></div>`;
 }
 
 function filtered() {
@@ -79,7 +81,6 @@ function distHtml(title, pairs, total) {
 }
 
 export function renderPatterns(container, app) {
-  const tagOptions = opts('标签');
   container.innerHTML = `
     <div class="page-head">
       <div><h1>数据库</h1><p>共 ${store.patterns.length} 个纸样，支持检索、筛选与编辑</p></div>
@@ -92,20 +93,19 @@ export function renderPatterns(container, app) {
     <div id="distRoot"></div>
     <div class="card toolbar">
       <div class="search"><input type="text" id="search" placeholder="搜索名称 / 品牌 / 标签 / 备注 / 款式" value="${esc(state.search)}"></div>
-      ${FILTER_KEYS.map(k => selectHtml(k, FIXED_KEYS.has(k) ? fixed(k) : opts(k), state.filters[k])).join('')}
-      <select data-filter="done" title="做过">
-        <option value="">做过：全部</option>
-        <option value="yes" ${state.done === 'yes' ? 'selected' : ''}>做过</option>
-        <option value="no" ${state.done === 'no' ? 'selected' : ''}>未做过</option>
-      </select>
       <button class="btn small" id="btnReset">重置</button>
       <span class="count" id="resultCount"></span>
     </div>
-    ${tagOptions.length ? `<div class="card tagbar" id="tagbar">
-      <span class="tagbar-label">标签</span>
-      <button type="button" class="tag-chip" data-tag="">全部</button>
-      ${tagOptions.map(t => `<button type="button" class="tag-chip" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}
-    </div>` : ''}
+    <div class="card filter-panel">
+      ${filterRowHtml('品牌', FILTER_LABELS['品牌'], opts('品牌'), state.filters['品牌'])}
+      ${filterRowHtml('分类', FILTER_LABELS['分类'], opts('分类'), state.filters['分类'])}
+      ${filterRowHtml('款式', FILTER_LABELS['款式'], opts('款式'), state.filters['款式'])}
+      ${filterRowHtml('季节', FILTER_LABELS['季节'], opts('季节'), state.filters['季节'])}
+      ${filterRowHtml('标签', FILTER_LABELS['标签'], opts('标签'), state.filters['标签'])}
+      ${filterRowHtml('教程', FILTER_LABELS['教程'], fixed('教程'), state.filters['教程'])}
+      ${filterRowHtml('拥有形态', FILTER_LABELS['拥有形态'], fixed('拥有形态'), state.filters['拥有形态'])}
+      ${filterRowHtml('done', '做过', ['yes', 'no'], state.done, { yes: '做过', no: '未做过' })}
+    </div>
     <div class="pattern-list" id="grid">
       <div class="pattern-list-head"><span>名称</span><span>品牌</span><span>分类</span><span>款式</span><span>标签</span><span>状态</span></div>
       <div id="rows"></div>
@@ -139,10 +139,10 @@ export function renderPatterns(container, app) {
     rows.querySelectorAll('.pattern-row').forEach(row => {
       row.addEventListener('click', () => openPattern(Number(row.dataset.id), app));
     });
-    const tagSelect = container.querySelector('[data-filter="标签"]');
-    if (tagSelect) tagSelect.value = state.filters['标签'];
-    container.querySelectorAll('.tag-chip').forEach(chip => {
-      chip.classList.toggle('active', (chip.dataset.tag || '') === state.filters['标签']);
+    container.querySelectorAll('[data-filter-key]').forEach(btn => {
+      const key = btn.dataset.filterKey;
+      const current = key === 'done' ? state.done : state.filters[key];
+      btn.classList.toggle('active', String(current || '') === (btn.dataset.filterVal || ''));
     });
   }
   paint();
@@ -151,16 +151,14 @@ export function renderPatterns(container, app) {
     state.search = container.querySelector('#search').value;
     paint();
   }, 160));
-  container.querySelectorAll('[data-filter]').forEach(sel => {
-    sel.addEventListener('change', () => {
-      const key = sel.dataset.filter;
-      if (key === 'done') state.done = sel.value;
-      else state.filters[key] = sel.value;
+  container.querySelectorAll('[data-filter-key]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.filterKey;
+      const val = btn.dataset.filterVal || '';
+      if (key === 'done') state.done = val;
+      else state.filters[key] = val;
       paint();
     });
-  });
-  container.querySelectorAll('.tag-chip').forEach(chip => {
-    chip.addEventListener('click', () => { state.filters['标签'] = chip.dataset.tag || ''; paint(); });
   });
   container.querySelector('#btnReset').addEventListener('click', () => {
     state.search = '';
