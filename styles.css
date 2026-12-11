@@ -159,6 +159,7 @@ select { cursor: pointer; }
 .pattern-row .pr-brand, .pattern-row .pr-style { color: #5d646a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pattern-row .pr-cats, .pattern-row .pr-tags, .pattern-row .pr-status { display: flex; flex-wrap: wrap; gap: 4px; }
 .stars { color: var(--warn); letter-spacing: 1px; font-size: 14px; white-space: nowrap; }
+.stars.zero { color: var(--border-strong); }
 .star-picker { display: flex; align-items: center; gap: 1px; }
 .star-btn { background: none; border: 0; padding: 0 1px; font-size: 22px; line-height: 1; color: var(--border-strong); }
 .star-btn.on { color: var(--warn); }
