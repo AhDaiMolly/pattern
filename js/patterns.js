@@ -46,6 +46,12 @@ function filtered() {
   return [...list].sort((a, b) => String(a['名称'] || '').localeCompare(String(b['名称'] || ''), 'zh-CN'));
 }
 
+function starsHtml(score) {
+  const n = Math.max(0, Math.min(5, Number(score) || 0));
+  if (!n) return '<span class="muted-dash">—</span>';
+  return `<span class="stars" title="${n} 星">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+}
+
 function rowHtml(r, plannedIds) {
   const cats = (r['分类'] || []).map(c => `<span class="chip">${esc(c)}</span>`).join('') || '<span class="muted-dash">—</span>';
   const tags = (r['标签'] || []).map(c => `<span class="chip accent">${esc(c)}</span>`).join('') || '<span class="muted-dash">—</span>';
@@ -60,6 +66,7 @@ function rowHtml(r, plannedIds) {
     <div class="pr-cats">${cats}</div>
     <div class="pr-style" title="${esc(r['款式'])}">${esc(r['款式'] || '—')}</div>
     <div class="pr-tags">${tags}</div>
+    <div class="pr-score">${starsHtml(r['评分'])}</div>
     <div class="pr-status">${badges}</div>
   </div>`;
 }
@@ -107,7 +114,7 @@ export function renderPatterns(container, app) {
       ${filterRowHtml('done', '做过', ['yes', 'no'], state.done, { yes: '做过', no: '未做过' })}
     </div>
     <div class="pattern-list" id="grid">
-      <div class="pattern-list-head"><span>名称</span><span>品牌</span><span>分类</span><span>款式</span><span>标签</span><span>状态</span></div>
+      <div class="pattern-list-head"><span>名称</span><span>品牌</span><span>分类</span><span>款式</span><span>标签</span><span>评分</span><span>状态</span></div>
       <div id="rows"></div>
     </div>`;
 
@@ -195,7 +202,7 @@ export function openPattern(id, app) {
         id: Math.max(0, ...store.patterns.map(x => Number(x.id) || 0)) + 1,
         名称: '', 品牌: '', 分类: [], 款式: '', 季节: '', 教程: '未知',
         做过: false, 备注: '', 创建时间: new Date().toISOString(), 更新时间: new Date().toISOString(),
-        拥有形态: [], 电子版尺码: [], 纸质版尺码: [], 标签: [],
+        拥有形态: [], 电子版尺码: [], 纸质版尺码: [], 标签: [], 评分: 0,
       }
     : store.patterns.find(x => x.id === id);
   if (!r) { toast('纸样不存在', 'error'); return; }
@@ -214,6 +221,14 @@ export function openPattern(id, app) {
       ${multiHtml('电子版尺码', '电子版尺码', opts('尺码'), r['电子版尺码'] || [])}
       ${multiHtml('纸质版尺码', '纸质版尺码', opts('尺码'), r['纸质版尺码'] || [])}
       <div class="field"><label>状态</label><label style="display:flex;align-items:center;gap:7px;font-weight:400"><input type="checkbox" name="做过" ${r['做过'] ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)"> 已做过</label></div>
+      <div class="field"><label>评分</label><div class="star-picker" data-score="${Number(r['评分']) || 0}">
+        <button type="button" class="star-btn" data-score="1" title="1 星">★</button>
+        <button type="button" class="star-btn" data-score="2" title="2 星">★</button>
+        <button type="button" class="star-btn" data-score="3" title="3 星">★</button>
+        <button type="button" class="star-btn" data-score="4" title="4 星">★</button>
+        <button type="button" class="star-btn" data-score="5" title="5 星">★</button>
+        <button type="button" class="star-clear" title="清除评分">清除</button>
+      </div></div>
       <div class="field full"><label>备注</label><textarea name="备注">${esc(r['备注'])}</textarea></div>
     </div>
     <div class="form-section">
@@ -236,6 +251,22 @@ export function openPattern(id, app) {
   body.querySelectorAll('[data-multi] input').forEach(box => {
     box.addEventListener('change', () => box.closest('label').classList.toggle('checked', box.checked));
   });
+
+  const starPicker = body.querySelector('.star-picker');
+  function paintStars(score) {
+    starPicker.dataset.score = String(score);
+    starPicker.querySelectorAll('.star-btn').forEach(btn => {
+      btn.classList.toggle('on', Number(btn.dataset.score) <= score);
+    });
+  }
+  paintStars(Number(starPicker.dataset.score) || 0);
+  starPicker.querySelectorAll('.star-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const v = Number(btn.dataset.score);
+      paintStars(Number(starPicker.dataset.score) === v ? 0 : v);
+    });
+  });
+  starPicker.querySelector('.star-clear').addEventListener('click', () => paintStars(0));
 
   foot.querySelector('#btnCancel').addEventListener('click', closeModal);
   foot.querySelector('#btnPlan').addEventListener('click', () => {
@@ -264,6 +295,7 @@ export function openPattern(id, app) {
       values[key] = [...body.querySelectorAll(`[name="${key}"]:checked`)].map(x => x.value);
     }
     values['做过'] = body.querySelector('[name="做过"]').checked;
+    values['评分'] = Number(body.querySelector('.star-picker').dataset.score) || 0;
     const btn = foot.querySelector('#btnSave');
     btn.disabled = true;
     try {

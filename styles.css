@@ -145,7 +145,7 @@ select { cursor: pointer; }
   box-shadow: var(--shadow); overflow: hidden;
 }
 .pattern-list-head, .pattern-row {
-  display: grid; grid-template-columns: minmax(150px, 2fr) minmax(80px, 1fr) minmax(100px, 1.2fr) minmax(80px, 1fr) minmax(100px, 1.1fr) 110px;
+  display: grid; grid-template-columns: minmax(150px, 2fr) minmax(80px, 1fr) minmax(100px, 1.2fr) minmax(80px, 1fr) minmax(100px, 1.1fr) 88px 110px;
   gap: 10px; align-items: center; padding: 9px 14px;
 }
 .pattern-list-head {
@@ -158,6 +158,11 @@ select { cursor: pointer; }
 .pattern-row .pr-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pattern-row .pr-brand, .pattern-row .pr-style { color: #5d646a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pattern-row .pr-cats, .pattern-row .pr-tags, .pattern-row .pr-status { display: flex; flex-wrap: wrap; gap: 4px; }
+.stars { color: var(--warn); letter-spacing: 1px; font-size: 14px; white-space: nowrap; }
+.star-picker { display: flex; align-items: center; gap: 1px; }
+.star-btn { background: none; border: 0; padding: 0 1px; font-size: 22px; line-height: 1; color: var(--border-strong); }
+.star-btn.on { color: var(--warn); }
+.star-clear { background: none; border: 0; margin-left: 8px; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: underline; }
 .muted-dash { color: var(--border-strong); }
 .chip {
   display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px;
@@ -379,7 +384,7 @@ select { cursor: pointer; }
   .form-grid { grid-template-columns: 1fr; }
   .detail-top { flex-direction: column; }
   .detail-img { width: 100%; height: 200px; }
-  .pattern-list-head, .pattern-row { grid-template-columns: minmax(130px, 2fr) minmax(70px, 1fr) minmax(90px, 1.2fr) 90px; gap: 8px; padding: 8px 10px; }
+  .pattern-list-head, .pattern-row { grid-template-columns: minmax(120px, 2fr) minmax(70px, 1fr) minmax(90px, 1.2fr) 76px 90px; gap: 8px; padding: 8px 10px; }
   .pattern-list-head span:nth-child(4), .pattern-row .pr-style,
   .pattern-list-head span:nth-child(5), .pattern-row .pr-tags { display: none; }
   .progress-row { flex-direction: column; gap: 8px; }
