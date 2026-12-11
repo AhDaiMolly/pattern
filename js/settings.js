@@ -95,7 +95,7 @@ function renderOptions() {
       ${Object.entries(store.config.fixed || {}).map(([k, vals]) => `<span><b>${esc(k)}</b>：${vals.map(esc).join(' / ')}</span>`).join('')}
     </div></div>
     <div class="fixed-list" id="optionRoot"></div>
-    <div class="form-section"><div class="hint" style="color:var(--muted)">删除仍在使用的选项会被拒绝；改名会自动同步到所有引用该选项的纸样。</div></div>
+    <div class="form-section"><div class="hint" style="color:var(--muted)">删除仍在使用的选项时会先提示影响条数，确认后仅从纸样中解绑该选项（纸样本身不变）；改名会自动同步到所有引用该选项的纸样。</div></div>
   </div>`);
   wrap.querySelector('#optionRoot').replaceWith(root);
   wrap.querySelector('#optionRoot')?.remove?.();
@@ -116,7 +116,8 @@ function renderOptions() {
       removed[key] = [...new Set(deleted[key])];
       newOptions[key] = items.map(it => it.value);
     }
-    // 检查删除的选项是否仍被引用
+    // 删除仍在使用的选项：提示影响范围，确认后解绑（不拒绝删除）
+    let affectedCount = 0;
     for (const [key, olds] of Object.entries(removed)) {
       if (!olds.length) continue;
       const field = key === '尺码' ? SIZE_FIELDS : key;
@@ -126,11 +127,9 @@ function renderOptions() {
         const arr = Array.isArray(v) ? v : [v];
         return arr.some(x => olds.includes(x));
       }));
-      if (hits.length) {
-        toast(`「${key}」中的 ${olds.join('、')} 仍被 ${hits.length} 个纸样使用，请先改名或清空后再删除`, 'error');
-        return;
-      }
+      affectedCount += hits.length;
     }
+    if (affectedCount && !confirmBox(`要删除的选项仍被 ${affectedCount} 个纸样使用。确认后会从这些纸样中解绑该选项，纸样本身及其它数据不会改变。是否继续？`)) return;
     // 应用到纸样
     let patternsChanged = false;
     for (const r of store.patterns) {
@@ -144,6 +143,19 @@ function renderOptions() {
             const next = v.map(x => map[x] ?? x);
             if (next.some((x, i) => x !== v[i])) { r[f] = next; changed = true; }
           } else if (map[v]) { r[f] = map[v]; changed = true; }
+        }
+      }
+      // 解绑已删除的选项值：从纸样对应字段移除，纸样本身不动
+      for (const [key, olds] of Object.entries(removed)) {
+        if (!olds.length) continue;
+        const field = key === '尺码' ? SIZE_FIELDS : key;
+        const fields = Array.isArray(field) ? field : [field];
+        for (const f of fields) {
+          const v = r[f];
+          if (Array.isArray(v)) {
+            const next = v.filter(x => !olds.includes(x));
+            if (next.length !== v.length) { r[f] = next; changed = true; }
+          } else if (olds.includes(v)) { r[f] = ''; changed = true; }
         }
       }
       if (changed) patternsChanged = true;
