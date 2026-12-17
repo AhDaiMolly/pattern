@@ -164,14 +164,32 @@ select { cursor: pointer; }
 .star-btn { background: none; border: 0; padding: 0 1px; font-size: 22px; line-height: 1; color: var(--border-strong); }
 .star-btn.on { color: var(--warn); }
 .star-clear { background: none; border: 0; margin-left: 8px; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: underline; }
-/* ---------- 计划日期占用日历（仅提示） ---------- */
-.occ-cal { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; max-width: 340px; }
-.occ-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
-.occ-nav { background: none; border: 0; font-size: 18px; line-height: 1; padding: 0 8px; color: var(--accent); }
-.occ-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
-.occ-wd { font-size: 11px; color: var(--muted); padding: 2px 0; }
-.occ-day { font-size: 12px; padding: 4px 0; border-radius: 4px; color: var(--text); }
-.occ-day.busy { background: #d9d7d0; color: #6a6a66; } /* 浅灰：已被其它计划占用 */
+/* ---------- 计划日期选择：输入框 + 弹出月历（占用日期浅灰提示） ---------- */
+.dp-field { position: relative; }
+.dp-control { display: flex; align-items: stretch; gap: 6px; }
+.dp-control .dp-input { flex: 1; min-width: 0; }
+.dp-trigger {
+  flex: none; width: 38px; border: 1px solid var(--border-strong); border-radius: 7px;
+  background: var(--bg-soft); color: var(--accent); font-size: 16px; line-height: 1;
+}
+.dp-trigger:hover { background: var(--accent-soft); }
+.dp-pop {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 10;
+  width: 278px; padding: 10px 12px; background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 9px; box-shadow: 0 10px 28px rgba(38, 42, 46, .18);
+}
+.oc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
+.oc-nav { background: none; border: 0; font-size: 18px; line-height: 1; padding: 0 8px; color: var(--accent); }
+.oc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.oc-wd { font-size: 11px; color: var(--muted); padding: 2px 0; }
+.oc-day { font-size: 12px; padding: 5px 0; border: 0; border-radius: 4px; color: var(--text); background: none; }
+.oc-day:hover { background: var(--accent-soft); }
+.oc-day.busy { background: #d9d7d0; color: #6a6a66; } /* 浅灰：已被其它计划占用，仅提示仍可点选 */
+.oc-day.busy:hover { background: #cfccc2; }
+.oc-day.sel { background: var(--accent); color: #fff; }
+.oc-day.sel.busy { background: var(--accent-dark); color: #fff; }
+.oc-legend { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.oc-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #d9d7d0; flex: none; }
 
 .muted-dash { color: var(--border-strong); }
 .chip {

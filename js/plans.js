@@ -369,11 +369,13 @@ export function openPlan(id, app, presetPatternId = null) {
         </label>
         <div class="hint">状态由时间安排决定：填了具体日期即为进行中（进度从 0% 开始），勾选时间待定则暂不排期；归档后为已完成</div>
       </div>
-      <div class="field" id="dateFields"><label>开始日期</label><input type="date" name="startDate" value="${esc(plan.startDate || '')}"></div>
-      <div class="field" id="dateFields2"><label>目标完成日期</label><input type="date" name="dueDate" value="${esc(plan.dueDate || '')}"></div>
-      <div class="field full" id="occWrap"><label>已有计划占用</label>
-        <div id="occCal" class="occ-cal"></div>
-        <div class="hint" style="margin-top:6px;color:var(--muted)">浅灰日期已有其它计划；仅作提示，保存时不做冲突判断，允许计划并行。</div>
+      <div class="field dp-field" id="dateFields"><label>开始日期</label>
+        <div class="dp-control"><input type="text" name="startDate" class="dp-input" value="${esc(plan.startDate || '')}" placeholder="YYYY-MM-DD 或点日历选择" autocomplete="off"><button type="button" class="dp-trigger" title="打开日历">▦</button></div>
+        <div class="dp-pop" hidden></div>
+      </div>
+      <div class="field dp-field" id="dateFields2"><label>目标完成日期</label>
+        <div class="dp-control"><input type="text" name="dueDate" class="dp-input" value="${esc(plan.dueDate || '')}" placeholder="YYYY-MM-DD 或点日历选择" autocomplete="off"><button type="button" class="dp-trigger" title="打开日历">▦</button></div>
+        <div class="dp-pop" hidden></div>
       </div>
     </div>
     <div class="form-section">
@@ -409,7 +411,11 @@ export function openPlan(id, app, presetPatternId = null) {
     <button class="btn" id="btnCancel">取消</button>
     <button class="btn primary" id="btnSave">保存</button>`;
 
-  openModal({ title: isNew ? `新建计划 · ${p?.['名称'] || ''}` : `计划 · ${planTitle(plan)}`, body, foot, wide: true });
+  openModal({
+    title: isNew ? `新建计划 · ${p?.['名称'] || ''}` : `计划 · ${planTitle(plan)}`,
+    body, foot, wide: true,
+    onClose: () => { document.removeEventListener('mousedown', onDocDown); document.removeEventListener('scroll', closeAllPickers, true); },
+  });
 
   let stage = plan.stage || STAGES()[0];
   const materialsRoot = body.querySelector('#materials');
@@ -473,45 +479,86 @@ export function openPlan(id, app, presetPatternId = null) {
   }
 
   const occupied = occupiedDates();
-  const occRoot = body.querySelector('#occCal');
-  const today = new Date();
-  let calYear = today.getFullYear(), calMonth = today.getMonth();
 
-  function paintOccupiedCal() {
-    const first = new Date(calYear, calMonth, 1);
-    const days = new Date(calYear, calMonth + 1, 0).getDate();
-    const lead = first.getDay();
-    const cells = [];
-    const wd = ['日', '一', '二', '三', '四', '五', '六'];
-    for (const w of wd) cells.push(`<span class="occ-wd">${w}</span>`);
-    for (let i = 0; i < lead; i++) cells.push('<span></span>');
-    for (let d = 1; d <= days; d++) {
-      const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      const busy = occupied.has(iso);
-      cells.push(`<span class="occ-day${busy ? ' busy' : ''}" title="${busy ? '该日已有计划占用（仅提示，可并行保存）' : iso}">${d}</span>`);
+  // 在日期输入框上挂自定义月历：浅灰填充占用日期；点击选日；仍可手动输入。
+  const pickers = [];
+  const WD = ['日', '一', '二', '三', '四', '五', '六'];
+  function closeAllPickers() { pickers.forEach(p => { p.pop.hidden = true; }); }
+
+  function attachPicker(field) {
+    const input = field.querySelector('.dp-input');
+    const pop = field.querySelector('.dp-pop');
+    const initial = normalizeDate(input.value) || '';
+    const todayD = new Date();
+    let vy = initial ? Number(initial.slice(0, 4)) : todayD.getFullYear();
+    let vm = initial ? Number(initial.slice(5, 7)) - 1 : todayD.getMonth();
+    let suppressFocusOpen = false;
+
+    function draw() {
+      const days = new Date(vy, vm + 1, 0).getDate();
+      const lead = new Date(vy, vm, 1).getDay();
+      const cur = normalizeDate(input.value) || '';
+      const cells = [];
+      WD.forEach(w => cells.push(`<span class="oc-wd">${w}</span>`));
+      for (let i = 0; i < lead; i++) cells.push('<span></span>');
+      for (let d = 1; d <= days; d++) {
+        const iso = `${vy}-${String(vm + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const busy = occupied.has(iso);
+        const sel = iso === cur;
+        const cls = ['oc-day', busy ? 'busy' : '', sel ? 'sel' : ''].filter(Boolean).join(' ');
+        cells.push(`<button type="button" class="${cls}" data-date="${iso}" title="${busy ? '该日已有其它计划占用（仅提示，可并行保存）' : iso}">${d}</button>`);
+      }
+      pop.innerHTML = `
+        <div class="oc-head">
+          <button type="button" class="oc-nav" data-delta="-1" aria-label="上个月">‹</button>
+          <span>${vy} 年 ${vm + 1} 月</span>
+          <button type="button" class="oc-nav" data-delta="1" aria-label="下个月">›</button>
+        </div>
+        <div class="oc-grid">${cells.join('')}</div>
+        <div class="oc-legend"><i class="oc-swatch"></i>浅灰＝已有其它计划占用 · 仍可点选（允许并行）</div>`;
+      pop.querySelectorAll('.oc-nav').forEach(btn => btn.addEventListener('click', e => {
+        e.preventDefault(); e.stopPropagation();
+        const nd = new Date(vy, vm + Number(btn.dataset.delta), 1);
+        vy = nd.getFullYear(); vm = nd.getMonth(); draw();
+      }));
+      pop.querySelectorAll('[data-date]').forEach(cell => cell.addEventListener('mousedown', e => {
+        e.preventDefault(); e.stopPropagation();
+        input.value = cell.dataset.date;
+        pop.hidden = true;
+        suppressFocusOpen = true;
+        input.focus();
+        setTimeout(() => { suppressFocusOpen = false; }, 0);
+      }));
     }
-    occRoot.innerHTML = `
-      <div class="occ-head">
-        <button type="button" class="occ-nav" data-delta="-1" aria-label="上个月">‹</button>
-        <span>${calYear} 年 ${calMonth + 1} 月</span>
-        <button type="button" class="occ-nav" data-delta="1" aria-label="下个月">›</button>
-      </div>
-      <div class="occ-grid">${cells.join('')}</div>`;
-    occRoot.querySelectorAll('.occ-nav').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const d = new Date(calYear, calMonth + Number(btn.dataset.delta), 1);
-        calYear = d.getFullYear(); calMonth = d.getMonth();
-        paintOccupiedCal();
-      });
+    function open() {
+      closeAllPickers();
+      const cur = normalizeDate(input.value) || '';
+      if (cur) { vy = Number(cur.slice(0, 4)); vm = Number(cur.slice(5, 7)) - 1; }
+      draw();
+      pop.hidden = false;
+    }
+    input.addEventListener('focus', () => { if (!suppressFocusOpen) open(); });
+    input.addEventListener('click', () => { if (!suppressFocusOpen) open(); });
+    field.querySelector('.dp-trigger').addEventListener('click', e => {
+      e.stopPropagation();
+      if (pop.hidden) open(); else pop.hidden = true;
     });
+    pickers.push({ pop });
   }
-  paintOccupiedCal();
+  attachPicker(body.querySelector('#dateFields'));
+  attachPicker(body.querySelector('#dateFields2'));
+
+  function onDocDown(e) {
+    if (!pickers.some(p => p.pop.contains(e.target) || p.pop.parentElement.contains(e.target))) closeAllPickers();
+  }
+  document.addEventListener('mousedown', onDocDown);
+  document.addEventListener('scroll', closeAllPickers, true);
 
   function paintDates() {
     const hidden = tbdBox.checked;
     body.querySelector('#dateFields').classList.toggle('hidden', hidden);
     body.querySelector('#dateFields2').classList.toggle('hidden', hidden);
-    body.querySelector('#occWrap').classList.toggle('hidden', hidden);
+    if (hidden) closeAllPickers();
   }
   tbdBox.addEventListener('change', paintDates);
   paintDates();
