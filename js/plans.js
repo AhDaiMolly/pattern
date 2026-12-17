@@ -371,6 +371,10 @@ export function openPlan(id, app, presetPatternId = null) {
       </div>
       <div class="field" id="dateFields"><label>开始日期</label><input type="date" name="startDate" value="${esc(plan.startDate || '')}"></div>
       <div class="field" id="dateFields2"><label>目标完成日期</label><input type="date" name="dueDate" value="${esc(plan.dueDate || '')}"></div>
+      <div class="field full" id="occWrap"><label>已有计划占用</label>
+        <div id="occCal" class="occ-cal"></div>
+        <div class="hint" style="margin-top:6px;color:var(--muted)">浅灰日期已有其它计划；仅作提示，保存时不做冲突判断，允许计划并行。</div>
+      </div>
     </div>
     <div class="form-section">
       <h3>进度步骤</h3>
@@ -446,10 +450,68 @@ export function openPlan(id, app, presetPatternId = null) {
 
   const select = body.querySelector('#patternSelect');
   const tbdBox = body.querySelector('[name="dateTBD"]');
+
+  // 计算被其它计划占用的日期集合（含起止，排除当前正在编辑的计划；时间待定的不占用）
+  function occupiedDates() {
+    const set = new Set();
+    for (const other of store.plans) {
+      if (other.id === plan.id || other.dateTBD) continue;
+      const s = String(other.startDate || '').trim();
+      const e = String(other.dueDate || '').trim();
+      if (!s && !e) continue;
+      const from = s || e, to = e || s;
+      const a = new Date(`${from}T00:00:00`), b = new Date(`${to}T00:00:00`);
+      if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || a > b) continue;
+      const cur = new Date(a);
+      let guard = 0;
+      while (cur <= b && guard++ < 3660) {
+        set.add(`${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`);
+        cur.setDate(cur.getDate() + 1);
+      }
+    }
+    return set;
+  }
+
+  const occupied = occupiedDates();
+  const occRoot = body.querySelector('#occCal');
+  const today = new Date();
+  let calYear = today.getFullYear(), calMonth = today.getMonth();
+
+  function paintOccupiedCal() {
+    const first = new Date(calYear, calMonth, 1);
+    const days = new Date(calYear, calMonth + 1, 0).getDate();
+    const lead = first.getDay();
+    const cells = [];
+    const wd = ['日', '一', '二', '三', '四', '五', '六'];
+    for (const w of wd) cells.push(`<span class="occ-wd">${w}</span>`);
+    for (let i = 0; i < lead; i++) cells.push('<span></span>');
+    for (let d = 1; d <= days; d++) {
+      const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const busy = occupied.has(iso);
+      cells.push(`<span class="occ-day${busy ? ' busy' : ''}" title="${busy ? '该日已有计划占用（仅提示，可并行保存）' : iso}">${d}</span>`);
+    }
+    occRoot.innerHTML = `
+      <div class="occ-head">
+        <button type="button" class="occ-nav" data-delta="-1" aria-label="上个月">‹</button>
+        <span>${calYear} 年 ${calMonth + 1} 月</span>
+        <button type="button" class="occ-nav" data-delta="1" aria-label="下个月">›</button>
+      </div>
+      <div class="occ-grid">${cells.join('')}</div>`;
+    occRoot.querySelectorAll('.occ-nav').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const d = new Date(calYear, calMonth + Number(btn.dataset.delta), 1);
+        calYear = d.getFullYear(); calMonth = d.getMonth();
+        paintOccupiedCal();
+      });
+    });
+  }
+  paintOccupiedCal();
+
   function paintDates() {
     const hidden = tbdBox.checked;
     body.querySelector('#dateFields').classList.toggle('hidden', hidden);
     body.querySelector('#dateFields2').classList.toggle('hidden', hidden);
+    body.querySelector('#occWrap').classList.toggle('hidden', hidden);
   }
   tbdBox.addEventListener('change', paintDates);
   paintDates();
