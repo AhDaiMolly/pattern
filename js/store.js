@@ -21,13 +21,14 @@ function normalizePlan(plan) {
   // 状态只由时间安排决定，不再按阶段进度推导：有具体日期即进行中，否则时间待定；归档保留已完成。
   const hasDate = !p.dateTBD && Boolean(String(p.startDate || '').trim() || String(p.dueDate || '').trim());
   if (p.status !== '已完成') p.status = hasDate ? '进行中' : '时间待定';
+  if (!Array.isArray(p.tags)) p.tags = [];
   return p;
 }
 
 const DEFAULT_CONFIG = {
   version: 4,
   updatedAt: '',
-  options: { 品牌: [], 分类: [], 款式: [], 季节: [], 尺码: [], 标签: [] },
+  options: { 品牌: [], 分类: [], 款式: [], 季节: [], 尺码: [], 标签: [], 计划标签: [] },
   fixed: {
     教程: ['有', '无', '未知'],
     拥有形态: ['电子版', '纸质版'],

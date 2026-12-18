@@ -4,7 +4,7 @@ import { openModal, closeModal } from './modal.js';
 
 const STAGES = () => store.config.fixed?.['计划阶段'] || ['未开始', '裁布', '缝纫', '熨烫清洗', '收尾'];
 const STATUSES = () => store.config.fixed?.['计划状态'] || ['进行中', '已完成', '时间待定'];
-const state = { status: '进行中', category: '', month: '', day: '' };
+const state = { status: '进行中', category: '', month: '', day: '', openTags: new Set() };
 
 function patternOf(plan) { return store.patterns.find(p => p.id === plan.patternId); }
 function stageIndex(stage) {
@@ -181,7 +181,7 @@ function renderRow(plan) {
           <div class="progress-cell long"><div class="progress-track"><i style="width:${pct}%"></i></div></div>
         </div>
       </div>
-      <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total}${archived ? ' · 点此查看详情' : ' · 点此编辑'}</div>
+      <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total}${(plan.tags || []).length ? ' · ' + esc(plan.tags.join('、')) : ''}${archived ? ' · 点此查看详情' : ' · 点此编辑'}</div>
       <div class="stage-stepper">
         ${archived ? '<span class="archived-tag">已归档 · 纸样已标记做过</span>' : steps.map((s, i) => `<button type="button" class="step ${i + 1 <= idx ? 'done' : ''} ${i + 1 === idx ? 'current' : ''}" data-stage="${esc(s)}" data-plan="${esc(plan.id)}" title="设为${esc(s)}">${esc(s)}</button>`).join('')}
         ${!archived && canArchive(plan) ? `<button type="button" class="archive-btn" data-archive="${esc(plan.id)}">完成归档</button>` : ''}
@@ -189,6 +189,49 @@ function renderRow(plan) {
     </div>
     <div class="plan-right"><span class="badge ${badgeCls}">${esc(status)}</span></div>
   </article>`;
+}
+
+// 时间待定视图：按计划标签分组折叠，同标签收拢；无标签归入「未分组」。
+function renderGroupedList(list) {
+  const tagOrder = store.config.options?.['计划标签'] || [];
+  const groups = new Map();
+  for (const tag of tagOrder) groups.set(tag, []);
+  const untagged = [];
+  for (const plan of list) {
+    const tags = Array.isArray(plan.tags) ? plan.tags : [];
+    if (!tags.length) { untagged.push(plan); continue; }
+    for (const tag of tags) {
+      if (!groups.has(tag)) groups.set(tag, []);
+      groups.get(tag).push(plan);
+    }
+  }
+  const order = [...tagOrder, ...[...groups.keys()].filter(t => !tagOrder.includes(t))];
+  const sections = [];
+  for (const tag of order) {
+    const rows = groups.get(tag) || [];
+    if (!rows.length) continue;
+    const open = state.openTags.has(tag);
+    sections.push(`<section class="plan-group" data-tag="${esc(tag)}">
+      <button type="button" class="group-head ${open ? 'open' : ''}" data-group-tag="${esc(tag)}">
+        <span class="group-caret">${open ? '▾' : '▸'}</span>
+        <span class="group-name">${esc(tag)}</span>
+        <span class="group-count">${rows.length} 项</span>
+      </button>
+      <div class="group-body ${open ? '' : 'hidden'}">${rows.map(renderRow).join('')}</div>
+    </section>`);
+  }
+  if (untagged.length) {
+    const open = state.openTags.has('__none__');
+    sections.push(`<section class="plan-group" data-tag="__none__">
+      <button type="button" class="group-head ${open ? 'open' : ''}" data-group-tag="__none__">
+        <span class="group-caret">${open ? '▾' : '▸'}</span>
+        <span class="group-name">未分组</span>
+        <span class="group-count">${untagged.length} 项</span>
+      </button>
+      <div class="group-body ${open ? '' : 'hidden'}">${untagged.map(renderRow).join('')}</div>
+    </section>`);
+  }
+  return sections.join('');
 }
 
 export function renderPlans(container, app) {
@@ -242,7 +285,9 @@ export function renderPlans(container, app) {
           ${state.day ? `<button type="button" class="btn small" id="clearDay">日期 ${esc(state.day)} ×</button>` : ''}
         </div>
         <div class="plan-list" id="planList">
-          ${list.length ? list.map(renderRow).join('') : `<div class="card empty"><div class="big">◇</div>${state.status === '进行中' && !state.day && all.length ? '当前没有进行中的计划。点上方「全部」可查看其他状态。' : '还没有符合条件的计划。到数据库打开任意纸样，点「创建计划」'}</div>`}
+          ${list.length
+            ? (state.status === '时间待定' && !state.day ? renderGroupedList(list) : list.map(renderRow).join(''))
+            : `<div class="card empty"><div class="big">◇</div>${state.status === '进行中' && !state.day && all.length ? '当前没有进行中的计划。点上方「全部」可查看其他状态。' : '还没有符合条件的计划。到数据库打开任意纸样，点「创建计划」'}</div>`}
         </div>
       </div>
       ${calendarHtml(ganttPlans)}
@@ -267,6 +312,13 @@ export function renderPlans(container, app) {
   });
   container.querySelectorAll('[data-status]').forEach(btn => {
     btn.addEventListener('click', () => { state.status = btn.dataset.status || ''; renderPlans(container, app); });
+  });
+  container.querySelectorAll('[data-group-tag]').forEach(head => {
+    head.addEventListener('click', () => {
+      const tag = head.dataset.groupTag;
+      if (state.openTags.has(tag)) state.openTags.delete(tag); else state.openTags.add(tag);
+      renderPlans(container, app);
+    });
   });
   container.querySelector('#filterCategory').addEventListener('change', e => { state.category = e.target.value; renderPlans(container, app); });
   container.querySelector('#clearDay')?.addEventListener('click', () => { state.day = ''; renderPlans(container, app); });
@@ -347,7 +399,7 @@ export function openPlan(id, app, presetPatternId = null) {
   const plan = isNew
     ? {
         id: uid(), patternId: presetPatternId ?? null, startDate: '', dueDate: '',
-        dateTBD: false, status: '时间待定', stage: '未开始', materials: [], note: '',
+        dateTBD: false, status: '时间待定', stage: '未开始', materials: [], note: '', tags: [],
         timeline: [], createdAt: nowISO(), updatedAt: nowISO(),
       }
     : store.plans.find(p => p.id === id);
@@ -376,6 +428,12 @@ export function openPlan(id, app, presetPatternId = null) {
       <div class="field dp-field" id="dateFields2"><label>目标完成日期</label>
         <div class="dp-control"><input type="text" name="dueDate" class="dp-input" value="${esc(plan.dueDate || '')}" placeholder="YYYY-MM-DD 或点日历选择" autocomplete="off"><button type="button" class="dp-trigger" title="打开日历">▦</button></div>
         <div class="dp-pop" hidden></div>
+      </div>
+      <div class="field full"><label>计划标签（时间待定时按标签分组收拢，便于挑选后改期）</label>
+        <div class="multi-select" data-multi="tags">${(store.config.options?.['计划标签'] || []).map(t => {
+          const checked = (plan.tags || []).includes(t) ? 'checked' : '';
+          return `<label class="${checked ? 'checked' : ''}"><input type="checkbox" name="tags" value="${esc(t)}" ${checked}>${esc(t)}</label>`;
+        }).join('') || '<span style="color:var(--muted);font-size:12px">暂无计划标签，请到「配置与设置 → 选项配置 → 计划标签」添加</span>'}</div>
       </div>
     </div>
     <div class="form-section">
@@ -452,6 +510,9 @@ export function openPlan(id, app, presetPatternId = null) {
       stage = btn.dataset.stage;
       body.querySelectorAll('#stagePicker .stage-btn').forEach(b => b.classList.toggle('active', b === btn));
     });
+  });
+  body.querySelectorAll('[data-multi="tags"] input').forEach(box => {
+    box.addEventListener('change', () => box.closest('label').classList.toggle('checked', box.checked));
   });
 
   const select = body.querySelector('#patternSelect');
@@ -599,6 +660,7 @@ export function openPlan(id, app, presetPatternId = null) {
       status: deriveStatus(plan, stage, dateTBD),
       stage,
       materials,
+      tags: [...body.querySelectorAll('[name="tags"]:checked')].map(x => x.value),
       note: body.querySelector('[name="note"]').value,
       timeline,
       updatedAt: nowISO(),

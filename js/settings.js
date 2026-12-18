@@ -9,9 +9,17 @@ const OPTION_LABELS = {
   季节: '季节',
   尺码: '尺码词表（字母码 / 身高码）',
   标签: '标签（多选字段）',
+  计划标签: '计划标签（给计划打分组标签）',
 };
 const SIZE_FIELDS = ['电子版尺码', '纸质版尺码'];
 const MULTI_FIELDS = ['分类', ...SIZE_FIELDS];
+
+// 每个选项作用于哪份数据：计划标签作用于计划，其余作用于纸样。
+function targetFor(key) {
+  if (key === '计划标签') return { rows: store.plans, fields: ['tags'], noun: '计划' };
+  if (key === '尺码') return { rows: store.patterns, fields: SIZE_FIELDS, noun: '纸样' };
+  return { rows: store.patterns, fields: [key], noun: '纸样' };
+}
 
 let tab = 'options';
 let draft = null;
@@ -29,10 +37,9 @@ function cloneOptions() {
 }
 
 function usageCounts(key) {
-  const field = key === '尺码' ? SIZE_FIELDS : key;
-  const fields = Array.isArray(field) ? field : [field];
+  const { rows, fields } = targetFor(key);
   const counts = new Map();
-  for (const r of store.patterns) {
+  for (const r of rows) {
     for (const f of fields) {
       const v = r[f];
       for (const x of Array.isArray(v) ? v : [v]) if (x) counts.set(x, (counts.get(x) || 0) + 1);
@@ -47,9 +54,10 @@ function renderOptions() {
   const root = h('<div class="settings-grid"></div>');
   for (const [key, label] of Object.entries(OPTION_LABELS)) {
     const items = draft[key];
+    const noun = targetFor(key).noun;
     const box = h(`<div class="card opt-box" data-opt="${esc(key)}">
       <h3>${esc(label)}</h3>
-      <div class="desc">${items.length} 项 · 右侧数字为使用该选项的纸样条数；改名会同步到已有纸样</div>
+      <div class="desc">${items.length} 项 · 右侧数字为使用该选项的${noun}条数；改名会同步到已有${noun}</div>
       <div class="opt-list"></div>
       <div class="opt-add"><input type="text" placeholder="新增选项" data-new><button class="btn small" data-add>添加</button></div>
     </div>`);
@@ -62,7 +70,7 @@ function renderOptions() {
         const used = counts.get(item.orig || item.value) || 0;
         const row = h(`<div class="opt-item">
           <input type="text" value="${esc(item.value)}" data-value>
-          <span class="use-count" title="使用该选项的纸样条数">${used} 条</span>
+          <span class="use-count" title="使用该选项的${noun}条数">${used} 条</span>
           <button class="btn icon small danger" data-del title="删除">×</button>
         </div>`);
         row.querySelector('[data-value]').addEventListener('input', e => { item.value = e.target.value.trim(); });
@@ -89,13 +97,13 @@ function renderOptions() {
   }
 
   const wrap = h(`<div>
-    <div class="page-head"><div><h1>选项配置</h1><p>六类可配置选项，默认值来自原始纸样数据；固定枚举见下方</p></div>
+    <div class="page-head"><div><h1>选项配置</h1><p>可配置选项：纸样字段与计划标签分开维护；固定枚举见下方</p></div>
       <div class="head-actions"><button class="btn primary" id="btnSaveOptions">保存配置</button></div></div>
     <div class="card" style="padding:14px;margin-bottom:16px"><h3 style="margin:0 0 8px;font-size:13px">固定枚举（不可改）</h3><div class="fixed-list">
       ${Object.entries(store.config.fixed || {}).map(([k, vals]) => `<span><b>${esc(k)}</b>：${vals.map(esc).join(' / ')}</span>`).join('')}
     </div></div>
     <div class="fixed-list" id="optionRoot"></div>
-    <div class="form-section"><div class="hint" style="color:var(--muted)">删除仍在使用的选项时会先提示影响条数，确认后仅从纸样中解绑该选项（纸样本身不变）；改名会自动同步到所有引用该选项的纸样。</div></div>
+    <div class="form-section"><div class="hint" style="color:var(--muted)">删除仍在使用的选项时会先提示影响条数，确认后仅从对应数据中解绑该选项（数据本身不变）；改名会自动同步。计划标签只作用于计划，不影响纸样标签。</div></div>
   </div>`);
   wrap.querySelector('#optionRoot').replaceWith(root);
   wrap.querySelector('#optionRoot')?.remove?.();
@@ -116,54 +124,48 @@ function renderOptions() {
       removed[key] = [...new Set(deleted[key])];
       newOptions[key] = items.map(it => it.value);
     }
-    // 删除仍在使用的选项：提示影响范围，确认后解绑（不拒绝删除）
-    let affectedCount = 0;
+    // 删除仍在使用的选项：按各自的数据源统计影响范围，确认后解绑（不拒绝删除）
+    const affected = [];
     for (const [key, olds] of Object.entries(removed)) {
       if (!olds.length) continue;
-      const field = key === '尺码' ? SIZE_FIELDS : key;
-      const fields = Array.isArray(field) ? field : [field];
-      const hits = store.patterns.filter(r => fields.some(f => {
+      const { rows, fields, noun } = targetFor(key);
+      const hits = rows.filter(r => fields.some(f => {
         const v = r[f];
         const arr = Array.isArray(v) ? v : [v];
         return arr.some(x => olds.includes(x));
-      }));
-      affectedCount += hits.length;
+      })).length;
+      if (hits) affected.push(`${olds.join('、')}（${hits} 个${noun}）`);
     }
-    if (affectedCount && !confirmBox(`要删除的选项仍被 ${affectedCount} 个纸样使用。确认后会从这些纸样中解绑该选项，纸样本身及其它数据不会改变。是否继续？`)) return;
-    // 应用到纸样
-    let patternsChanged = false;
-    for (const r of store.patterns) {
-      let changed = false;
-      for (const [key, map] of Object.entries(mapping)) {
-        if (!Object.keys(map).length) continue;
-        const fields = key === '尺码' ? SIZE_FIELDS : [key];
+    if (affected.length && !confirmBox(`要删除的选项仍被使用：${affected.join('；')}。确认后会从对应${'数据'}中解绑该选项，其余数据不变。是否继续？`)) return;
+    // 逐份数据应用改名与解绑
+    const changedByKind = { patterns: false, plans: false };
+    for (const key of Object.keys(OPTION_LABELS)) {
+      const { rows, fields } = targetFor(key);
+      const kind = key === '计划标签' ? 'plans' : 'patterns';
+      const map = mapping[key] || {};
+      const olds = removed[key] || [];
+      for (const r of rows) {
+        let changed = false;
         for (const f of fields) {
           const v = r[f];
           if (Array.isArray(v)) {
-            const next = v.map(x => map[x] ?? x);
-            if (next.some((x, i) => x !== v[i])) { r[f] = next; changed = true; }
-          } else if (map[v]) { r[f] = map[v]; changed = true; }
+            let next = v.map(x => map[x] ?? x);
+            if (olds.length) next = next.filter(x => !olds.includes(x));
+            if (next.some((x, i) => x !== v[i]) || next.length !== v.length) { r[f] = next; changed = true; }
+          } else {
+            let nv = map[v] ?? v;
+            if (olds.includes(nv)) nv = '';
+            if (nv !== v) { r[f] = nv; changed = true; }
+          }
         }
+        if (changed) changedByKind[kind] = true;
       }
-      // 解绑已删除的选项值：从纸样对应字段移除，纸样本身不动
-      for (const [key, olds] of Object.entries(removed)) {
-        if (!olds.length) continue;
-        const field = key === '尺码' ? SIZE_FIELDS : key;
-        const fields = Array.isArray(field) ? field : [field];
-        for (const f of fields) {
-          const v = r[f];
-          if (Array.isArray(v)) {
-            const next = v.filter(x => !olds.includes(x));
-            if (next.length !== v.length) { r[f] = next; changed = true; }
-          } else if (olds.includes(v)) { r[f] = ''; changed = true; }
-        }
-      }
-      if (changed) patternsChanged = true;
     }
     const btn = wrap.querySelector('#btnSaveOptions');
     btn.disabled = true;
     try {
-      if (patternsChanged) await store.save('patterns', '根据选项配置批量更新纸样字段');
+      if (changedByKind.patterns) await store.save('patterns', '根据选项配置批量更新纸样字段');
+      if (changedByKind.plans) await store.save('plans', '根据计划标签配置批量更新计划');
       store.config = { ...store.config, options: newOptions, updatedAt: nowISO() };
       await store.save('config', '更新可配置选项');
       toast('配置已保存', 'ok');

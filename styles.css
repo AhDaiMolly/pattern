@@ -256,6 +256,19 @@ select { cursor: pointer; }
 .badge.done { background: var(--ok-soft); color: var(--ok); }
 .badge.idle { background: var(--bg-soft); color: var(--muted); }
 
+/* 时间待定：按标签折叠分组 */
+.plan-group { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.group-head {
+  width: 100%; display: flex; align-items: center; gap: 9px; padding: 11px 14px;
+  background: var(--bg-soft); border: 0; text-align: left; color: var(--text);
+}
+.group-head:hover { background: var(--accent-soft); }
+.group-caret { color: var(--accent); font-size: 13px; width: 12px; flex: none; }
+.group-name { font-weight: 650; font-size: 13px; flex: 1; }
+.group-count { font-size: 11px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 1px 9px; }
+.group-body { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+.group-body .plan-row { box-shadow: none; }
+
 /* ---------- modal ---------- */
 .modal-mask {
   position: fixed; inset: 0; z-index: 50; background: rgba(35, 40, 44, .42);
