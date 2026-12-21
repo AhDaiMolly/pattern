@@ -342,6 +342,17 @@ select { cursor: pointer; }
 .progress-inline .progress-cell.short { width: 84px; flex: none; }
 .progress-inline .progress-cell.long { flex: 1; min-width: 80px; }
 .progress-inline .progress-track { height: 6px; }
+.mat-stepper { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 9px; }
+.mat-step {
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  padding: 3px 10px; border-radius: 5px; font-size: 11px; line-height: 1.5;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mat-step:hover { border-color: var(--ok); color: var(--ok); }
+.mat-step.done { background: var(--ok-soft); border-color: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.mat-step.readonly { cursor: default; }
+.mat-step.readonly:hover { border-color: var(--border); color: var(--muted); }
+.mat-step.done.readonly:hover { border-color: var(--ok-soft); color: var(--ok); }
 .stage-stepper { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 9px; }
 .step {
   border: 1px solid var(--border); background: var(--surface); color: var(--muted);

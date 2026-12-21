@@ -182,6 +182,7 @@ function renderRow(plan) {
         </div>
       </div>
       <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total}${(plan.tags || []).length ? ' · ' + esc(plan.tags.join('、')) : ''}${archived ? ' · 点此查看详情' : ' · 点此编辑'}</div>
+      ${(plan.materials || []).length ? `<div class="mat-stepper">${plan.materials.map((m, i) => `<button type="button" class="mat-step ${m.done ? 'done' : ''} ${archived ? 'readonly' : ''}" data-mat="${i}" data-plan="${esc(plan.id)}" title="${m.done ? '点击取消备齐' : '点击标记已备齐'}">${m.done ? '✓ ' : ''}${esc(m.text || '未命名材料')}</button>`).join('')}</div>` : ''}
       <div class="stage-stepper">
         ${archived ? '<span class="archived-tag">已归档 · 纸样已标记做过</span>' : steps.map((s, i) => `<button type="button" class="step ${i + 1 <= idx ? 'done' : ''} ${i + 1 === idx ? 'current' : ''}" data-stage="${esc(s)}" data-plan="${esc(plan.id)}" title="设为${esc(s)}">${esc(s)}</button>`).join('')}
         ${!archived && canArchive(plan) ? `<button type="button" class="archive-btn" data-archive="${esc(plan.id)}">完成归档</button>` : ''}
@@ -326,6 +327,30 @@ export function renderPlans(container, app) {
     row.addEventListener('click', e => {
       if (e.target.closest('button')) return;
       openPlan(row.dataset.id, app);
+    });
+  });
+  container.querySelectorAll('[data-mat]').forEach(btn => {
+    btn.addEventListener('click', async e => {
+      e.stopPropagation();
+      const plan = store.plans.find(p => p.id === btn.dataset.plan);
+      if (!plan) return;
+      if (isArchived(plan)) { toast('已归档计划请点开查看详情', 'error'); return; }
+      if (!store.canWrite) { toast('当前只读，请先在配置页连接令牌', 'error'); return; }
+      const idx = Number(btn.dataset.mat);
+      const mat = (plan.materials || [])[idx];
+      if (!mat) return;
+      const before = mat.done;
+      mat.done = !before;
+      plan.updatedAt = nowISO();
+      renderPlans(container, app);
+      try {
+        await store.save('plans', `材料准备：${planTitle(plan)} · ${mat.text || '未命名材料'} → ${mat.done ? '已备齐' : '未备齐'}`);
+        toast(mat.done ? '已标记备齐' : '已取消备齐', 'ok');
+      } catch (err) {
+        mat.done = before;
+        toast(err.message, 'error');
+        renderPlans(container, app);
+      }
     });
   });
   container.querySelectorAll('[data-stage]').forEach(btn => {
