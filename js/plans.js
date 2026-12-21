@@ -184,7 +184,10 @@ function renderRow(plan) {
       <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total}${(plan.tags || []).length ? ' · ' + esc(plan.tags.join('、')) : ''}${archived ? ' · 点此查看详情' : ' · 点此编辑'}</div>
       ${(plan.materials || []).length ? `<div class="mat-stepper">${plan.materials.map((m, i) => `<button type="button" class="mat-step ${m.done ? 'done' : ''} ${archived ? 'readonly' : ''}" data-mat="${i}" data-plan="${esc(plan.id)}" title="${m.done ? '点击取消备齐' : '点击标记已备齐'}">${m.done ? '✓ ' : ''}${esc(m.text || '未命名材料')}</button>`).join('')}</div>` : ''}
       <div class="stage-stepper">
-        ${archived ? '<span class="archived-tag">已归档 · 纸样已标记做过</span>' : steps.map((s, i) => `<button type="button" class="step ${i + 1 <= idx ? 'done' : ''} ${i + 1 === idx ? 'current' : ''}" data-stage="${esc(s)}" data-plan="${esc(plan.id)}" title="设为${esc(s)}">${esc(s)}</button>`).join('')}
+        ${archived ? '<span class="archived-tag">已归档 · 纸样已标记做过</span>' : steps.map((s, i) => {
+          const done = i + 1 <= idx;
+          return `<button type="button" class="step ${done ? 'done' : ''}" data-stage="${esc(s)}" data-plan="${esc(plan.id)}" title="${done ? '已完成 · 点击可调整阶段' : '设为' + esc(s)}">${done ? '✓ ' : ''}${esc(s)}</button>`;
+        }).join('')}
         ${!archived && canArchive(plan) ? `<button type="button" class="archive-btn" data-archive="${esc(plan.id)}">完成归档</button>` : ''}
       </div>
     </div>

@@ -358,9 +358,8 @@ select { cursor: pointer; }
   border: 1px solid var(--border); background: var(--surface); color: var(--muted);
   padding: 3px 10px; border-radius: 5px; font-size: 11px; line-height: 1.5;
 }
-.step:hover { border-color: var(--accent); color: var(--accent-dark); }
-.step.done { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent-dark); }
-.step.current { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
+.step:hover { border-color: var(--ok); color: var(--ok); }
+.step.done { background: var(--ok-soft); border-color: var(--ok-soft); color: var(--ok); font-weight: 600; }
 .archive-btn {
   border: 1px solid var(--ok); background: var(--ok-soft); color: var(--ok);
   padding: 3px 11px; border-radius: 5px; font-size: 11px; font-weight: 650;
