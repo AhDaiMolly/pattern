@@ -187,9 +187,112 @@ function multiHtml(label, name, options, selected) {
 }
 
 function optionValues(kind, current) {
-  const list = [...opts(kind)];
+  const list = [...(FIXED_KEYS.has(kind) ? fixed(kind) : opts(kind))];
   if (current && !list.includes(current)) list.unshift(current);
   return list;
+}
+
+// 可搜索单选下拉：选项多时不再受原生 select 展开高度限制，列表可滚动、可搜索、自动上下展开。
+function comboHtml(label, name, current, { allowEmpty = false } = {}) {
+  const list = optionValues(name, current);
+  const values = allowEmpty ? ['', ...list] : list;
+  return `<div class="field"><label>${esc(label)}${list.length > 10 ? ` <span class="combo-count">${list.length} 项 · 可搜索</span>` : ''}</label>
+    <div class="combo" data-combo="${name}">
+      <div class="combo-control">
+        <input type="text" class="combo-input" value="${esc(allowEmpty && !current ? '未填' : current)}" placeholder="选择${esc(label)}" readonly autocomplete="off">
+        <button type="button" class="combo-trigger" title="展开选项">▾</button>
+      </div>
+      <div class="combo-pop" hidden>
+        <input type="text" class="combo-search" placeholder="输入关键字筛选…" autocomplete="off">
+        <div class="combo-options">${values.map(o => `<button type="button" class="combo-opt ${o === current ? 'sel' : ''}" data-val="${esc(o)}">${esc(o || '未填')}</button>`).join('')}</div>
+      </div>
+      <input type="hidden" name="${name}" value="${esc(current || '')}">
+    </div>
+  </div>`;
+}
+
+function bindCombos(root) {
+  const combos = [...root.querySelectorAll('[data-combo]')];
+  const closeAll = except => {
+    for (const c of combos) {
+      if (c === except) continue;
+      c.querySelector('.combo-pop').hidden = true;
+      c.classList.remove('up');
+    }
+  };
+  for (const box of combos) {
+    const input = box.querySelector('.combo-input');
+    const trigger = box.querySelector('.combo-trigger');
+    const pop = box.querySelector('.combo-pop');
+    const search = box.querySelector('.combo-search');
+    const optsEl = box.querySelector('.combo-options');
+    const hidden = box.querySelector('input[type="hidden"]');
+    const hasEmpty = box.querySelector('.combo-opt[data-val=""]');
+
+    const paint = () => {
+      const q = search.value.trim().toLowerCase();
+      let shown = 0;
+      optsEl.querySelectorAll('.combo-opt').forEach(opt => {
+        const text = opt.dataset.val === '' ? '未填' : opt.dataset.val;
+        const hit = !q || text.toLowerCase().includes(q);
+        opt.hidden = !hit;
+        if (hit) shown++;
+      });
+      let empty = optsEl.querySelector('.combo-empty');
+      if (!shown) {
+        if (!empty) { empty = document.createElement('div'); empty.className = 'combo-empty'; empty.textContent = '无匹配选项'; optsEl.appendChild(empty); }
+        empty.hidden = false;
+      } else if (empty) empty.hidden = true;
+    };
+    const open = () => {
+      closeAll(box);
+      const rect = box.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom;
+      box.classList.toggle('up', below < 270 && rect.top > below);
+      pop.hidden = false;
+      search.value = '';
+      paint();
+      search.focus();
+    };
+    const close = () => { pop.hidden = true; box.classList.remove('up'); };
+    const choose = val => {
+      hidden.value = val;
+      input.value = hasEmpty && !val ? '未填' : val;
+      optsEl.querySelectorAll('.combo-opt').forEach(o => o.classList.toggle('sel', o.dataset.val === val));
+      close();
+      input.focus();
+    };
+    input.addEventListener('click', open);
+    trigger.addEventListener('click', e => { e.stopPropagation(); if (pop.hidden) open(); else close(); });
+    search.addEventListener('input', paint);
+    search.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { close(); input.focus(); }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const vis = [...optsEl.querySelectorAll('.combo-opt')].filter(o => !o.hidden);
+        if (!vis.length) return;
+        e.preventDefault();
+        const cur = vis.findIndex(o => o.classList.contains('hl'));
+        const next = e.key === 'ArrowDown' ? Math.min(vis.length - 1, cur + 1) : Math.max(0, cur < 0 ? 0 : cur - 1);
+        vis.forEach(o => o.classList.remove('hl'));
+        vis[next].classList.add('hl');
+        vis[next].scrollIntoView({ block: 'nearest' });
+      }
+      if (e.key === 'Enter') {
+        const vis = [...optsEl.querySelectorAll('.combo-opt')].filter(o => !o.hidden);
+        const target = vis.find(o => o.classList.contains('hl')) || vis[0];
+        if (target) { e.preventDefault(); choose(target.dataset.val); }
+      }
+    });
+    optsEl.addEventListener('mousedown', e => {
+      const opt = e.target.closest('.combo-opt');
+      if (!opt) return;
+      e.preventDefault();
+      choose(opt.dataset.val);
+    });
+  }
+  const onDocDown = e => { if (!combos.some(c => c.contains(e.target))) closeAll(null); };
+  document.addEventListener('mousedown', onDocDown);
+  return () => document.removeEventListener('mousedown', onDocDown);
 }
 
 export function openPattern(id, app) {
@@ -197,7 +300,7 @@ export function openPattern(id, app) {
   const r = isNew
     ? {
         id: Math.max(0, ...store.patterns.map(x => Number(x.id) || 0)) + 1,
-        名称: '', 品牌: '', 分类: [], 款式: '', 季节: '', 教程: '未知',
+        名称: '', 品牌: opts('品牌')[0] || '', 分类: [], 款式: '', 季节: '', 教程: '未知',
         做过: false, 备注: '', 创建时间: new Date().toISOString(), 更新时间: new Date().toISOString(),
         拥有形态: [], 电子版尺码: [], 纸质版尺码: [], 标签: [],
       }
@@ -208,10 +311,10 @@ export function openPattern(id, app) {
   body.innerHTML = `
     <div class="form-grid">
       <div class="field"><label>名称 *</label><input type="text" name="名称" value="${esc(r['名称'])}"></div>
-      <div class="field"><label>品牌</label><select name="品牌">${optionValues('品牌', r['品牌']).map(o => `<option ${o === r['品牌'] ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
-      <div class="field"><label>款式</label><select name="款式"><option value="">未填</option>${optionValues('款式', r['款式']).map(o => `<option ${o === r['款式'] ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
-      <div class="field"><label>季节</label><select name="季节"><option value="">未填</option>${optionValues('季节', r['季节']).map(o => `<option ${o === r['季节'] ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
-      <div class="field"><label>教程</label><select name="教程">${fixed('教程').map(o => `<option ${o === r['教程'] ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>
+      ${comboHtml('品牌', '品牌', r['品牌'])}
+      ${comboHtml('款式', '款式', r['款式'], { allowEmpty: true })}
+      ${comboHtml('季节', '季节', r['季节'], { allowEmpty: true })}
+      ${comboHtml('教程', '教程', r['教程'])}
       ${multiHtml('分类', '分类', opts('分类'), r['分类'] || [])}
       ${multiHtml('标签', '标签', opts('标签'), r['标签'] || [])}
       ${multiHtml('拥有形态', '拥有形态', fixed('拥有形态'), r['拥有形态'] || [])}
@@ -243,7 +346,8 @@ export function openPattern(id, app) {
     <button class="btn" id="btnCancel">取消</button>
     <button class="btn primary" id="btnSave">保存</button>`;
 
-  openModal({ title: isNew ? '新增纸样' : `编辑纸样 · ${r['名称'] || ''}`, body, foot, wide: true });
+  const unbindCombos = bindCombos(body);
+  openModal({ title: isNew ? '新增纸样' : `编辑纸样 · ${r['名称'] || ''}`, body, foot, wide: true, onClose: unbindCombos });
 
   body.querySelectorAll('[data-multi] input').forEach(box => {
     box.addEventListener('change', () => box.closest('label').classList.toggle('checked', box.checked));
