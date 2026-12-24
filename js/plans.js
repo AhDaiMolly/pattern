@@ -30,47 +30,68 @@ function deriveStatus(plan, _stage, dateTBD) {
   const hasDate = !dateTBD && Boolean(String(plan.startDate || '').trim() || String(plan.dueDate || '').trim());
   return hasDate ? '进行中' : '时间待定';
 }
-// 归档询问：是否更新纸样标签。选项来自配置「标签」，勾选后替换原有标签。
-// 返回 null=取消；{updateTags:false}=跳过；{updateTags:true,tags}=替换。
-function askArchiveTags(plan, pattern) {
+// 归档询问：是否同时更新纸样标签与评分。标签选项来自配置「标签」，勾选后替换原标签；评分点星设定或清除。
+// 返回 null=取消；{update:false}=跳过；{update:true,tags,score}=更新。
+function askArchiveDetails(plan, pattern) {
   return new Promise(resolve => {
     const options = store.config.options?.['标签'] || [];
     const current = Array.isArray(pattern?.['标签']) ? pattern['标签'] : [];
+    const rawScore = pattern?.['评分'];
+    const curScore = rawScore === undefined || rawScore === null || rawScore === '' ? '' : Number(rawScore);
+    const scoreText = curScore === '' ? '—（未评分）' : `${'★'.repeat(curScore)}${'☆'.repeat(5 - curScore)}（${curScore} 星）`;
     const body = document.createElement('div');
     body.innerHTML = `
-      <div class="hint" style="margin-bottom:10px;color:var(--muted)">
-        归档后纸样「${esc(planTitle(plan))}」会标记为「做过」。是否同时更新纸样标签？勾选后将<strong>替换</strong>原有标签。
+      <div class="hint" style="margin-bottom:14px;color:var(--muted)">
+        归档后纸样「${esc(planTitle(plan))}」会标记为「做过」。可同时更新纸样标签与评分：标签勾选后<strong>替换</strong>原有标签，评分点星设定，不点则保持当前。
       </div>
-      <div class="hint" style="margin-bottom:8px">当前标签：${current.length ? esc(current.join('、')) : '无'}</div>
-      ${options.length
-        ? `<div class="multi-select" id="archiveTagPicker">${options.map(t => `<label><input type="checkbox" name="archiveTag" value="${esc(t)}">${esc(t)}</label>`).join('')}</div>`
-        : '<div class="hint" style="color:var(--muted)">配置中暂无标签选项，可到「配置与设置」添加。</div>'}
-    `;
+      <div class="field" style="margin-bottom:14px">
+        <label>纸样标签</label>
+        <div class="hint" style="margin-bottom:6px">当前标签：${current.length ? esc(current.join('、')) : '无'}</div>
+        ${options.length
+          ? `<div class="multi-select" id="archiveTagPicker">${options.map(t => `<label><input type="checkbox" name="archiveTag" value="${esc(t)}">${esc(t)}</label>`).join('')}</div>`
+          : '<div class="hint" style="color:var(--muted)">配置中暂无标签选项，可到「配置与设置」添加。</div>'}
+      </div>
+      <div class="field">
+        <label>纸样评分</label>
+        <div class="hint" style="margin-bottom:4px">当前评分：${esc(scoreText)}</div>
+        <div class="star-picker" data-score="${curScore}">
+          <button type="button" class="star-btn" data-score="1" title="1 星">★</button>
+          <button type="button" class="star-btn" data-score="2" title="2 星">★</button>
+          <button type="button" class="star-btn" data-score="3" title="3 星">★</button>
+          <button type="button" class="star-btn" data-score="4" title="4 星">★</button>
+          <button type="button" class="star-btn" data-score="5" title="5 星">★</button>
+          <button type="button" class="star-clear" title="清除评分">清除</button>
+        </div>
+      </div>`;
     const foot = document.createElement('div');
     foot.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
     foot.innerHTML = `
       <button class="btn" id="btnArchCancel">取消</button>
       <button class="btn" id="btnArchSkip">跳过，只归档</button>
-      <button class="btn primary" id="btnArchApply">归档并更新标签</button>`;
-    const applyBtn = foot.querySelector('#btnArchApply');
-    const syncApply = () => {
-      const n = body.querySelectorAll('[name="archiveTag"]:checked').length;
-      applyBtn.textContent = n ? `归档并更新标签（${n} 项）` : '清空标签并归档';
-    };
+      <button class="btn primary" id="btnArchApply">归档并更新</button>`;
     body.querySelectorAll('[name="archiveTag"]').forEach(box => {
-      box.addEventListener('change', () => {
-        box.closest('label').classList.toggle('checked', box.checked);
-        syncApply();
-      });
+      box.addEventListener('change', () => box.closest('label').classList.toggle('checked', box.checked));
     });
-    syncApply();
+    const starPicker = body.querySelector('.star-picker');
+    const paintStars = score => {
+      starPicker.dataset.score = score === '' ? '' : String(score);
+      starPicker.querySelectorAll('.star-btn').forEach(btn => {
+        btn.classList.toggle('on', score !== '' && Number(btn.dataset.score) <= score);
+      });
+    };
+    paintStars(curScore);
+    starPicker.querySelectorAll('.star-btn').forEach(btn => {
+      btn.addEventListener('click', () => paintStars(Number(btn.dataset.score)));
+    });
+    starPicker.querySelector('.star-clear').addEventListener('click', () => paintStars(''));
     let result = null;
     const finish = val => { result = val; closeModal(); };
     foot.querySelector('#btnArchCancel').addEventListener('click', () => finish(null));
-    foot.querySelector('#btnArchSkip').addEventListener('click', () => finish({ updateTags: false }));
-    applyBtn.addEventListener('click', () => finish({
-      updateTags: true,
+    foot.querySelector('#btnArchSkip').addEventListener('click', () => finish({ update: false }));
+    foot.querySelector('#btnArchApply').addEventListener('click', () => finish({
+      update: true,
       tags: [...body.querySelectorAll('[name="archiveTag"]:checked')].map(x => x.value),
+      score: starPicker.dataset.score === '' ? null : Number(starPicker.dataset.score),
     }));
     openModal({ title: `完成归档 · ${planTitle(plan)}`, body, foot, onClose: () => resolve(result) });
   });
@@ -436,31 +457,35 @@ export function renderPlans(container, app) {
       if (!plan || !canArchive(plan)) return;
       if (!store.canWrite) { toast('当前只读，请先在配置页连接令牌', 'error'); return; }
       const pattern = patternOf(plan);
-      const choice = pattern ? await askArchiveTags(plan, pattern) : { updateTags: false };
+      const choice = pattern ? await askArchiveDetails(plan, pattern) : { update: false };
       if (!choice) return;
-      const patternBefore = pattern ? { 做过: pattern['做过'], 标签: pattern['标签'] } : null;
+      const patternBefore = pattern ? { 做过: pattern['做过'], 标签: pattern['标签'], 评分: pattern['评分'] } : null;
       const statusBefore = plan.status;
       const timelineBefore = [...(plan.timeline || [])];
       plan.timeline = [...timelineBefore, { at: nowISO(), stage: '归档', note: '材料齐备，步骤全部完成' }];
       plan.status = '已完成';
       plan.updatedAt = nowISO();
-      let tagNote = '';
+      let changeNote = '';
       if (pattern) {
         pattern['做过'] = true;
-        if (choice.updateTags) {
+        if (choice.update) {
+          const oldTags = Array.isArray(patternBefore.标签) ? patternBefore.标签 : [];
+          const oldScore = patternBefore.评分 === undefined || patternBefore.评分 === null || patternBefore.评分 === '' ? null : Number(patternBefore.评分);
           pattern['标签'] = [...choice.tags];
-          tagNote = `，标签替换为「${choice.tags.join('、') || '空'}」`;
+          pattern['评分'] = choice.score;
+          if (JSON.stringify(choice.tags) !== JSON.stringify(oldTags)) changeNote += `，标签替换为「${choice.tags.join('、') || '空'}」`;
+          if (choice.score !== oldScore) changeNote += `，评分设为${choice.score === null ? '未评分' : choice.score + ' 星'}`;
         }
       }
       renderPlans(container, app);
       try {
-        if (pattern) await store.save('patterns', `归档计划：${planTitle(plan)}，标记纸样做过${tagNote}`);
+        if (pattern) await store.save('patterns', `归档计划：${planTitle(plan)}，标记纸样做过${changeNote}`);
         await store.save('plans', `归档计划：${planTitle(plan)}`);
-        toast(`已归档，纸样已标记为做过${tagNote}`, 'ok');
+        toast(`已归档，纸样已标记为做过${changeNote}`, 'ok');
       } catch (err) {
         plan.status = statusBefore;
         plan.timeline = timelineBefore;
-        if (pattern) { pattern['做过'] = patternBefore.做过; pattern['标签'] = patternBefore.标签; }
+        if (pattern) { pattern['做过'] = patternBefore.做过; pattern['标签'] = patternBefore.标签; pattern['评分'] = patternBefore.评分; }
         toast(err.message, 'error');
         renderPlans(container, app);
       }
