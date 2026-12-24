@@ -30,6 +30,51 @@ function deriveStatus(plan, _stage, dateTBD) {
   const hasDate = !dateTBD && Boolean(String(plan.startDate || '').trim() || String(plan.dueDate || '').trim());
   return hasDate ? '进行中' : '时间待定';
 }
+// 归档询问：是否更新纸样标签。选项来自配置「标签」，勾选后替换原有标签。
+// 返回 null=取消；{updateTags:false}=跳过；{updateTags:true,tags}=替换。
+function askArchiveTags(plan, pattern) {
+  return new Promise(resolve => {
+    const options = store.config.options?.['标签'] || [];
+    const current = Array.isArray(pattern?.['标签']) ? pattern['标签'] : [];
+    const body = document.createElement('div');
+    body.innerHTML = `
+      <div class="hint" style="margin-bottom:10px;color:var(--muted)">
+        归档后纸样「${esc(planTitle(plan))}」会标记为「做过」。是否同时更新纸样标签？勾选后将<strong>替换</strong>原有标签。
+      </div>
+      <div class="hint" style="margin-bottom:8px">当前标签：${current.length ? esc(current.join('、')) : '无'}</div>
+      ${options.length
+        ? `<div class="multi-select" id="archiveTagPicker">${options.map(t => `<label><input type="checkbox" name="archiveTag" value="${esc(t)}">${esc(t)}</label>`).join('')}</div>`
+        : '<div class="hint" style="color:var(--muted)">配置中暂无标签选项，可到「配置与设置」添加。</div>'}
+    `;
+    const foot = document.createElement('div');
+    foot.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+    foot.innerHTML = `
+      <button class="btn" id="btnArchCancel">取消</button>
+      <button class="btn" id="btnArchSkip">跳过，只归档</button>
+      <button class="btn primary" id="btnArchApply">归档并更新标签</button>`;
+    const applyBtn = foot.querySelector('#btnArchApply');
+    const syncApply = () => {
+      const n = body.querySelectorAll('[name="archiveTag"]:checked').length;
+      applyBtn.textContent = n ? `归档并更新标签（${n} 项）` : '清空标签并归档';
+    };
+    body.querySelectorAll('[name="archiveTag"]').forEach(box => {
+      box.addEventListener('change', () => {
+        box.closest('label').classList.toggle('checked', box.checked);
+        syncApply();
+      });
+    });
+    syncApply();
+    let result = null;
+    const finish = val => { result = val; closeModal(); };
+    foot.querySelector('#btnArchCancel').addEventListener('click', () => finish(null));
+    foot.querySelector('#btnArchSkip').addEventListener('click', () => finish({ updateTags: false }));
+    applyBtn.addEventListener('click', () => finish({
+      updateTags: true,
+      tags: [...body.querySelectorAll('[name="archiveTag"]:checked')].map(x => x.value),
+    }));
+    openModal({ title: `完成归档 · ${planTitle(plan)}`, body, foot, onClose: () => resolve(result) });
+  });
+}
 function pad(n) { return String(n).padStart(2, '0'); }
 function nextDay(s) {
   const [y, m, d] = s.split('-').map(Number);
@@ -391,22 +436,31 @@ export function renderPlans(container, app) {
       if (!plan || !canArchive(plan)) return;
       if (!store.canWrite) { toast('当前只读，请先在配置页连接令牌', 'error'); return; }
       const pattern = patternOf(plan);
-      const patternBefore = pattern ? pattern['做过'] : undefined;
+      const choice = pattern ? await askArchiveTags(plan, pattern) : { updateTags: false };
+      if (!choice) return;
+      const patternBefore = pattern ? { 做过: pattern['做过'], 标签: pattern['标签'] } : null;
       const statusBefore = plan.status;
       const timelineBefore = [...(plan.timeline || [])];
       plan.timeline = [...timelineBefore, { at: nowISO(), stage: '归档', note: '材料齐备，步骤全部完成' }];
       plan.status = '已完成';
       plan.updatedAt = nowISO();
-      if (pattern) pattern['做过'] = true;
+      let tagNote = '';
+      if (pattern) {
+        pattern['做过'] = true;
+        if (choice.updateTags) {
+          pattern['标签'] = [...choice.tags];
+          tagNote = `，标签替换为「${choice.tags.join('、') || '空'}」`;
+        }
+      }
       renderPlans(container, app);
       try {
-        if (pattern) await store.save('patterns', `归档计划：${planTitle(plan)}，标记纸样做过`);
+        if (pattern) await store.save('patterns', `归档计划：${planTitle(plan)}，标记纸样做过${tagNote}`);
         await store.save('plans', `归档计划：${planTitle(plan)}`);
-        toast('已归档，纸样已标记为做过', 'ok');
+        toast(`已归档，纸样已标记为做过${tagNote}`, 'ok');
       } catch (err) {
         plan.status = statusBefore;
         plan.timeline = timelineBefore;
-        if (pattern) pattern['做过'] = patternBefore;
+        if (pattern) { pattern['做过'] = patternBefore.做过; pattern['标签'] = patternBefore.标签; }
         toast(err.message, 'error');
         renderPlans(container, app);
       }
