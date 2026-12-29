@@ -3,6 +3,7 @@ import { esc, fmtTime, toast, confirmBox, debounce, countBy } from './utils.js';
 import { openModal, closeModal } from './modal.js';
 
 const FILTER_KEYS = ['品牌', '分类', '款式', '季节', '标签', '教程', '拥有形态'];
+const NONE_FILTER = '__none__'; // 筛选「无标签」等特殊值：该字段为空
 const FIXED_KEYS = new Set(['教程', '拥有形态']);
 const FILTER_LABELS = {
   品牌: '品牌', 分类: '分类', 款式: '款式', 季节: '季节',
@@ -37,6 +38,11 @@ function filtered() {
       const want = state.filters[key];
       if (!want) continue;
       const v = r[key];
+      if (want === NONE_FILTER) {
+        const empty = Array.isArray(v) ? !v.filter(Boolean).length : !String(v || '').trim();
+        if (!empty) return false;
+        continue;
+      }
       if (Array.isArray(v) ? !v.includes(want) : String(v || '') !== want) return false;
     }
     if (state.done === 'yes' && !r['做过']) return false;
@@ -106,7 +112,7 @@ export function renderPatterns(container, app) {
       ${filterRowHtml('分类', FILTER_LABELS['分类'], opts('分类'), state.filters['分类'])}
       ${filterRowHtml('款式', FILTER_LABELS['款式'], opts('款式'), state.filters['款式'])}
       ${filterRowHtml('季节', FILTER_LABELS['季节'], opts('季节'), state.filters['季节'])}
-      ${filterRowHtml('标签', FILTER_LABELS['标签'], opts('标签'), state.filters['标签'])}
+      ${filterRowHtml('标签', FILTER_LABELS['标签'], [...opts('标签'), NONE_FILTER], state.filters['标签'], { [NONE_FILTER]: '无标签' })}
       ${filterRowHtml('教程', FILTER_LABELS['教程'], fixed('教程'), state.filters['教程'])}
       ${filterRowHtml('拥有形态', FILTER_LABELS['拥有形态'], fixed('拥有形态'), state.filters['拥有形态'])}
       ${filterRowHtml('done', '做过', ['yes', 'no'], state.done, { yes: '做过', no: '未做过' })}
