@@ -188,8 +188,13 @@ select { cursor: pointer; }
 .oc-day.busy:hover { background: #cfccc2; }
 .oc-day.sel { background: var(--accent); color: #fff; }
 .oc-day.sel.busy { background: var(--accent-dark); color: #fff; }
+.oc-day.past { color: var(--border-strong); cursor: not-allowed; opacity: .55; }
+.oc-day.past.busy { background: var(--bg-soft); }
 .oc-legend { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--muted); }
 .oc-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #d9d7d0; flex: none; }
+.schedule-preview { font-size: 12px; color: var(--muted); min-height: 18px; }
+.schedule-preview .schedule-conflict { color: var(--warn); }
+.schedule-preview:empty { display: none; }
 
 .muted-dash { color: var(--border-strong); }
 .chip {

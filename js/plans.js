@@ -14,7 +14,11 @@ function stageIndex(stage) {
 function stagePct(plan) {
   return Math.round(stageIndex(plan.stage) / Math.max(1, STAGES().length - 1) * 100);
 }
-function planTitle(plan) { return patternOf(plan)?.['名称'] || '（纸样已删除）'; }
+function hasPattern(plan) { return plan.patternId !== null && plan.patternId !== undefined && plan.patternId !== ''; }
+function planTitle(plan) {
+  if (!hasPattern(plan)) return String(plan.title || '').trim() || '未命名任务';
+  return patternOf(plan)?.['名称'] || '（纸样已删除）';
+}
 function materialStats(plan) {
   const items = plan.materials || [];
   const done = items.filter(m => m.done).length;
@@ -25,9 +29,9 @@ function canArchive(plan) {
   const mats = materialStats(plan);
   return !isArchived(plan) && stageIndex(plan.stage) === STAGES().length - 1 && mats.done === mats.total;
 }
-function deriveStatus(plan, _stage, dateTBD) {
+function deriveStatus(plan, _stage, dateTBD, startDate = plan.startDate, dueDate = plan.dueDate) {
   if (isArchived(plan)) return '已完成';
-  const hasDate = !dateTBD && Boolean(String(plan.startDate || '').trim() || String(plan.dueDate || '').trim());
+  const hasDate = !dateTBD && Boolean(String(startDate || '').trim() || String(dueDate || '').trim());
   return hasDate ? '进行中' : '时间待定';
 }
 // 归档询问：是否同时更新纸样标签与评分。标签选项来自配置「标签」，勾选后替换原标签；评分点星设定或清除。
@@ -115,6 +119,73 @@ function planRange(plan) {
   const end = String(plan.dueDate || '').trim();
   if (!start && !end) return null;
   return { start: start || end, end: end || start };
+}
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function addDays(iso, delta) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + delta);
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+}
+function daysInclusive(a, b) {
+  const [ay, am, ad] = a.split('-').map(Number);
+  const [by, bm, bd] = b.split('-').map(Number);
+  return Math.round((new Date(by, bm - 1, bd) - new Date(ay, am - 1, ad)) / 86400000) + 1;
+}
+function planDuration(plan) {
+  const d = Number(plan.durationDays);
+  if (Number.isInteger(d) && d >= 1) return d;
+  const r = planRange(plan);
+  return r ? Math.max(1, daysInclusive(r.start, r.end)) : 1;
+}
+function snapshotSchedules() {
+  return store.plans.map(p => ({ p, startDate: p.startDate, dueDate: p.dueDate, durationDays: p.durationDays, updatedAt: p.updatedAt }));
+}
+function restoreSchedules(snap) {
+  for (const s of snap) {
+    s.p.startDate = s.startDate; s.p.dueDate = s.dueDate;
+    s.p.durationDays = s.durationDays; s.p.updatedAt = s.updatedAt;
+  }
+}
+// 以刚保存的计划为锚点重排所有「进行中」计划：锚点日期不动，其余按原开始日期顺序
+// 顺延到不重叠的最早空档；「已完成」归档计划保持不变。返回被顺延的计划标题。
+function rescheduleAround(anchorId) {
+  const anchor = store.plans.find(p => p.id === anchorId);
+  if (!anchor || anchor.dateTBD || !anchor.startDate) return [];
+  const dur = Math.max(1, planDuration(anchor));
+  anchor.durationDays = dur;
+  anchor.dueDate = addDays(anchor.startDate, dur - 1);
+  const others = store.plans
+    .filter(p => p.id !== anchorId && p.status !== '已完成' && !p.dateTBD && String(p.startDate || '').trim())
+    .map(p => ({ plan: p, origStart: String(p.startDate).trim(), dur: planDuration(p) }))
+    .sort((a, b) => a.origStart.localeCompare(b.origStart)
+      || String(a.plan.createdAt || '').localeCompare(String(b.plan.createdAt || ''))
+      || String(a.plan.id).localeCompare(String(b.plan.id)));
+  const placed = [{ start: anchor.startDate, end: anchor.dueDate }];
+  const moved = [];
+  for (const item of others) {
+    let start = item.origStart;
+    const endOf = s => addDays(s, item.dur - 1);
+    let guard = 0;
+    while (placed.some(o => start <= o.end && endOf(start) >= o.start) && guard++ < 3660) {
+      const firstConflict = placed
+        .filter(o => start <= o.end && endOf(start) >= o.start)
+        .sort((a, b) => a.end.localeCompare(b.end))[0];
+      start = addDays(firstConflict.end, 1);
+    }
+    const end = endOf(start);
+    placed.push({ start, end });
+    item.plan.durationDays = item.dur;
+    if (start !== item.origStart || item.plan.dueDate !== end) {
+      item.plan.startDate = start;
+      item.plan.dueDate = end;
+      item.plan.updatedAt = nowISO();
+      moved.push(planTitle(item.plan));
+    }
+  }
+  return moved;
 }
 function dateToIdx(dateStr, firstDow) {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -233,7 +304,9 @@ function renderRow(plan) {
   const badgeCls = status === '已完成' ? 'done' : status === '时间待定' ? 'idle' : '';
   const timeText = plan.dateTBD
     ? '时间待定'
-    : (plan.startDate || plan.dueDate ? `${plan.startDate || ''} → ${plan.dueDate || ''}` : '未设时间');
+    : (plan.startDate || plan.dueDate
+        ? `${plan.startDate || ''} → ${plan.dueDate || ''}（${planDuration(plan)} 天）`
+        : '未设时间');
   const archived = isArchived(plan);
   const steps = STAGES().slice(1);
   const idx = stageIndex(plan.stage);
@@ -241,7 +314,7 @@ function renderRow(plan) {
   return `<article class="card plan-row ${archived ? 'archived' : ''}" data-id="${esc(plan.id)}">
     <div class="plan-main">
       <div class="plan-top">
-        <div class="plan-title">${esc(planTitle(plan))}${p ? ` <span class="sub">${esc(p['品牌'] || '')} · ${esc(p['款式'] || '')}</span>` : ''}</div>
+        <div class="plan-title">${esc(planTitle(plan))}${p ? ` <span class="sub">${esc(p['品牌'] || '')} · ${esc(p['款式'] || '')}</span>` : ' <span class="sub">临时任务</span>'}</div>
         <div class="progress-inline" title="材料准备 ${mats.done}/${mats.total}；计划进度 ${esc(plan.stage || '未开始')}">
           <div class="progress-cell short"><div class="progress-track"><i style="width:${mats.pct}%"></i></div></div>
           <div class="progress-cell long"><div class="progress-track"><i style="width:${pct}%"></i></div></div>
@@ -250,7 +323,7 @@ function renderRow(plan) {
       <div class="plan-meta">${esc(timeText)} · ${esc(status)} · 材料 ${mats.done}/${mats.total}${(plan.tags || []).length ? ' · ' + esc(plan.tags.join('、')) : ''}${archived ? ' · 点此查看详情' : ' · 点此编辑'}</div>
       ${(plan.materials || []).length ? `<div class="mat-stepper">${plan.materials.map((m, i) => `<button type="button" class="mat-step ${m.done ? 'done' : ''} ${archived ? 'readonly' : ''}" data-mat="${i}" data-plan="${esc(plan.id)}" title="${m.done ? '点击取消备齐' : '点击标记已备齐'}">${m.done ? '✓ ' : ''}${esc(m.text || '未命名材料')}</button>`).join('')}</div>` : ''}
       <div class="stage-stepper">
-        ${archived ? '<span class="archived-tag">已归档 · 纸样已标记做过</span>' : steps.map((s, i) => {
+        ${archived ? `<span class="archived-tag">${hasPattern(plan) ? '已归档 · 纸样已标记做过' : '已归档 · 临时任务'}</span>` : steps.map((s, i) => {
           const done = i + 1 <= idx;
           return `<button type="button" class="step ${done ? 'done' : ''}" data-stage="${esc(s)}" data-plan="${esc(plan.id)}" title="${done ? '已完成 · 点击可调整阶段' : '设为' + esc(s)}">${done ? '✓ ' : ''}${esc(s)}</button>`;
         }).join('')}
@@ -338,8 +411,8 @@ export function renderPlans(container, app) {
 
   container.innerHTML = `
     <div class="page-head">
-      <div><h1>计划</h1><p>从数据库详情创建；点步骤即可更新进度，材料与步骤齐备后可归档</p></div>
-      <div class="head-actions"><span class="count">显示 ${list.length} / ${all.length}</span></div>
+      <div><h1>计划</h1><p>从数据库创建纸样计划，或新建无纸样临时任务；按开始日期＋工期排期，自动避让冲突</p></div>
+      <div class="head-actions"><span class="count">显示 ${list.length} / ${all.length}</span><button type="button" class="btn primary small" id="btnNewFree" title="创建不关联纸样的临时任务，如头花、包包">＋ 新建计划</button></div>
     </div>
     <div class="overview">
       <div class="plan-pane">
@@ -357,12 +430,13 @@ export function renderPlans(container, app) {
         <div class="plan-list" id="planList">
           ${list.length
             ? (state.status === '时间待定' && !state.day ? renderGroupedList(list) : list.map(renderRow).join(''))
-            : `<div class="card empty"><div class="big">◇</div>${state.status === '进行中' && !state.day && all.length ? '当前没有进行中的计划。点上方「全部」可查看其他状态。' : '还没有符合条件的计划。到数据库打开任意纸样，点「创建计划」'}</div>`}
+            : `<div class="card empty"><div class="big">◇</div>${state.status === '进行中' && !state.day && all.length ? '当前没有进行中的计划。点上方「全部」可查看其他状态。' : '还没有符合条件的计划。可点右上「＋ 新建计划」建临时任务，或到数据库打开纸样点「创建计划」'}</div>`}
         </div>
       </div>
       ${calendarHtml(ganttPlans)}
     </div>`;
 
+  container.querySelector('#btnNewFree')?.addEventListener('click', () => openPlan(null, app, null, true));
   container.querySelectorAll('[data-month]').forEach(btn => {
     btn.addEventListener('click', () => {
       const op = btn.dataset.month;
@@ -456,7 +530,7 @@ export function renderPlans(container, app) {
       const plan = store.plans.find(p => p.id === btn.dataset.archive);
       if (!plan || !canArchive(plan)) return;
       if (!store.canWrite) { toast('当前只读，请先在配置页连接令牌', 'error'); return; }
-      const pattern = patternOf(plan);
+      const pattern = hasPattern(plan) ? patternOf(plan) : null;
       const choice = pattern ? await askArchiveDetails(plan, pattern) : { update: false };
       if (!choice) return;
       const patternBefore = pattern ? { 做过: pattern['做过'], 标签: pattern['标签'], 评分: pattern['评分'] } : null;
@@ -481,7 +555,7 @@ export function renderPlans(container, app) {
       try {
         if (pattern) await store.save('patterns', `归档计划：${planTitle(plan)}，标记纸样做过${changeNote}`);
         await store.save('plans', `归档计划：${planTitle(plan)}`);
-        toast(`已归档，纸样已标记为做过${changeNote}`, 'ok');
+        toast(pattern ? `已归档，纸样已标记为做过${changeNote}` : '已归档临时任务（不涉及纸样数据）', 'ok');
       } catch (err) {
         plan.status = statusBefore;
         plan.timeline = timelineBefore;
@@ -500,42 +574,48 @@ function patternOptions(selected) {
   return sorted.map(p => `<option value="${p.id}" ${Number(selected) === Number(p.id) ? 'selected' : ''}>${esc(p['名称'])} · ${esc(p['品牌'] || '')}</option>`).join('');
 }
 
-export function openPlan(id, app, presetPatternId = null) {
+export function openPlan(id, app, presetPatternId = null, freeMode = false) {
   const isNew = !id;
   const locked = isNew && presetPatternId !== null;
   const plan = isNew
     ? {
-        id: uid(), patternId: presetPatternId ?? null, startDate: '', dueDate: '',
+        id: uid(), patternId: freeMode ? null : (presetPatternId ?? null), title: '',
+        startDate: '', dueDate: '', durationDays: 1,
         dateTBD: false, status: '时间待定', stage: '未开始', materials: [], note: '', tags: [],
         timeline: [], createdAt: nowISO(), updatedAt: nowISO(),
       }
     : store.plans.find(p => p.id === id);
   if (!plan) { toast('计划不存在', 'error'); return; }
-  const p = patternOf(plan);
+  const isFree = !hasPattern(plan);
+  const p = isFree ? null : patternOf(plan);
 
   const body = document.createElement('div');
   body.innerHTML = `
     <div class="form-grid">
-      <div class="field full"><label>关联纸样${locked ? '（已从数据库带入，不可更改）' : ' *（一个计划只选一个）'}</label>
+      ${isFree ? `<div class="field full"><label>任务名称 *</label>
+        <input type="text" name="title" value="${esc(plan.title || '')}" placeholder="例如：头花、手提包（无需登记纸样）">
+        <div class="hint">无纸样临时任务；材料准备、进度与排期同纸样计划，归档时不会更新数据库</div>
+      </div>` : `<div class="field full"><label>关联纸样${locked ? '（已从数据库带入，不可更改）' : ' *（一个计划只选一个）'}</label>
         <input type="text" id="patternSearch" placeholder="输入关键词筛选纸样" class="${locked ? 'hidden' : ''}">
         <select id="patternSelect" ${locked ? 'disabled' : ''}>${patternOptions(plan.patternId)}</select>
         <div class="hint">${p ? `当前：${esc(p['名称'])} · ${esc(p['品牌'] || '')}` : '请选择纸样'}</div>
-      </div>
+      </div>`}
       <div class="field full"><label>时间安排</label>
         <label style="display:flex;align-items:center;gap:7px;font-weight:400">
           <input type="checkbox" name="dateTBD" ${plan.dateTBD ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)">
           时间待定（没有明确时间，暂时不排期）
         </label>
-        <div class="hint">状态由时间安排决定：填了具体日期即为进行中（进度从 0% 开始），勾选时间待定则暂不排期；归档后为已完成</div>
+        <div class="hint">选择开始日期＋工期即为进行中；保存后系统自动重排，确保同一时间只做一个任务；归档后为已完成</div>
       </div>
-      <div class="field dp-field" id="dateFields"><label>开始日期</label>
+      <div class="field dp-field" id="dateFields"><label>开始日期（今天或之后）</label>
         <div class="dp-control"><input type="text" name="startDate" class="dp-input" value="${esc(plan.startDate || '')}" placeholder="YYYY-MM-DD 或点日历选择" autocomplete="off"><button type="button" class="dp-trigger" title="打开日历">▦</button></div>
         <div class="dp-pop" hidden></div>
       </div>
-      <div class="field dp-field" id="dateFields2"><label>目标完成日期</label>
-        <div class="dp-control"><input type="text" name="dueDate" class="dp-input" value="${esc(plan.dueDate || '')}" placeholder="YYYY-MM-DD 或点日历选择" autocomplete="off"><button type="button" class="dp-trigger" title="打开日历">▦</button></div>
-        <div class="dp-pop" hidden></div>
+      <div class="field" id="durationField"><label>工期（天）</label>
+        <input type="number" name="durationDays" min="1" max="365" step="1" value="${planDuration(plan)}">
+        <div class="hint">含开始日，例如 3 天＝开始当天起共 3 天</div>
       </div>
+      <div class="field full"><div class="schedule-preview" id="schedulePreview"></div></div>
       <div class="field full"><label>计划标签（时间待定时按标签分组收拢，便于挑选后改期）</label>
         <div class="multi-select" data-multi="tags">${(store.config.options?.['计划标签'] || []).map(t => {
           const checked = (plan.tags || []).includes(t) ? 'checked' : '';
@@ -577,7 +657,7 @@ export function openPlan(id, app, presetPatternId = null) {
     <button class="btn primary" id="btnSave">保存</button>`;
 
   openModal({
-    title: isNew ? `新建计划 · ${p?.['名称'] || ''}` : `计划 · ${planTitle(plan)}`,
+    title: isNew ? (isFree ? '新建计划 · 无纸样任务' : `新建计划 · ${p?.['名称'] || ''}`) : `计划 · ${planTitle(plan)}`,
     body, foot, wide: true,
     onClose: () => { document.removeEventListener('mousedown', onDocDown); document.removeEventListener('scroll', closeAllPickers, true); },
   });
@@ -624,6 +704,9 @@ export function openPlan(id, app, presetPatternId = null) {
 
   const select = body.querySelector('#patternSelect');
   const tbdBox = body.querySelector('[name="dateTBD"]');
+  const startInput = body.querySelector('[name="startDate"]');
+  const durationInput = body.querySelector('[name="durationDays"]');
+  const previewBox = body.querySelector('#schedulePreview');
 
   // 计算被其它计划占用的日期集合（含起止，排除当前正在编辑的计划；时间待定的不占用）
   function occupiedDates() {
@@ -669,12 +752,15 @@ export function openPlan(id, app, presetPatternId = null) {
       const cells = [];
       WD.forEach(w => cells.push(`<span class="oc-wd">${w}</span>`));
       for (let i = 0; i < lead; i++) cells.push('<span></span>');
+      const today = todayISO();
       for (let d = 1; d <= days; d++) {
         const iso = `${vy}-${String(vm + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const busy = occupied.has(iso);
+        const past = iso < today;
         const sel = iso === cur;
-        const cls = ['oc-day', busy ? 'busy' : '', sel ? 'sel' : ''].filter(Boolean).join(' ');
-        cells.push(`<button type="button" class="${cls}" data-date="${iso}" title="${busy ? '该日已有其它计划占用（仅提示，可并行保存）' : iso}">${d}</button>`);
+        const cls = ['oc-day', busy ? 'busy' : '', past ? 'past' : '', sel ? 'sel' : ''].filter(Boolean).join(' ');
+        const tip = past ? '今天之前的日期不可选' : (busy ? '已有计划占用 · 仍可选，保存后自动重排避让' : iso);
+        cells.push(`<button type="button" class="${cls}" data-date="${iso}" ${past ? 'disabled' : ''} title="${tip}">${d}</button>`);
       }
       pop.innerHTML = `
         <div class="oc-head">
@@ -683,7 +769,7 @@ export function openPlan(id, app, presetPatternId = null) {
           <button type="button" class="oc-nav" data-delta="1" aria-label="下个月">›</button>
         </div>
         <div class="oc-grid">${cells.join('')}</div>
-        <div class="oc-legend"><i class="oc-swatch"></i>浅灰＝已有其它计划占用 · 仍可点选（允许并行）</div>`;
+        <div class="oc-legend"><i class="oc-swatch"></i>浅灰＝已有计划占用 · 今天起均可点选，保存后自动顺延避让</div>`;
       pop.querySelectorAll('.oc-nav').forEach(btn => btn.addEventListener('click', e => {
         e.preventDefault(); e.stopPropagation();
         const nd = new Date(vy, vm + Number(btn.dataset.delta), 1);
@@ -714,7 +800,6 @@ export function openPlan(id, app, presetPatternId = null) {
     pickers.push({ pop });
   }
   attachPicker(body.querySelector('#dateFields'));
-  attachPicker(body.querySelector('#dateFields2'));
 
   function onDocDown(e) {
     if (!pickers.some(p => p.pop.contains(e.target) || p.pop.parentElement.contains(e.target))) closeAllPickers();
@@ -725,13 +810,30 @@ export function openPlan(id, app, presetPatternId = null) {
   function paintDates() {
     const hidden = tbdBox.checked;
     body.querySelector('#dateFields').classList.toggle('hidden', hidden);
-    body.querySelector('#dateFields2').classList.toggle('hidden', hidden);
+    body.querySelector('#durationField').classList.toggle('hidden', hidden);
+    previewBox.classList.toggle('hidden', hidden);
     if (hidden) closeAllPickers();
+    paintPreview();
   }
+  function paintPreview() {
+    if (tbdBox.checked) { previewBox.textContent = ''; return; }
+    const start = normalizeDate(startInput.value);
+    const days = Number(durationInput.value);
+    if (!start || !Number.isInteger(days) || days < 1 || days > 365) { previewBox.textContent = ''; return; }
+    const end = addDays(start, days - 1);
+    const conflicts = store.plans.filter(q => {
+      if (q.id === plan.id || q.dateTBD || q.status === '已完成') return false;
+      const r = planRange(q);
+      return r && r.start <= end && r.end >= start;
+    }).length;
+    previewBox.innerHTML = `排期：<strong>${start} → ${end}</strong>（含首尾共 ${days} 天）${conflicts ? `<span class="schedule-conflict"> · 与 ${conflicts} 项进行中计划重叠，保存后将自动顺延避让</span>` : ''}`;
+  }
+  startInput.addEventListener('input', paintPreview);
+  durationInput.addEventListener('input', paintPreview);
   tbdBox.addEventListener('change', paintDates);
   paintDates();
 
-  body.querySelector('#patternSearch').addEventListener('input', debounce(e => {
+  body.querySelector('#patternSearch')?.addEventListener('input', debounce(e => {
     const q = e.target.value.trim().toLowerCase();
     for (const opt of select.options) opt.hidden = Boolean(q) && !opt.textContent.toLowerCase().includes(q);
   }, 120));
@@ -749,22 +851,32 @@ export function openPlan(id, app, presetPatternId = null) {
     } catch (err) { toast(err.message, 'error'); }
   });
   foot.querySelector('#btnSave').addEventListener('click', async () => {
-    const patternId = Number(select.value);
-    if (!patternId) { toast('请选择关联纸样', 'error'); return; }
+    const title = isFree ? String(body.querySelector('[name="title"]')?.value || '').trim() : '';
+    const patternId = isFree ? null : Number(select.value);
+    if (isFree ? !title : !patternId) { toast(isFree ? '请填写任务名称' : '请选择关联纸样', 'error'); return; }
     const dateTBD = tbdBox.checked;
-    const startDate = dateTBD ? '' : normalizeDate(body.querySelector('[name="startDate"]').value);
-    const dueDate = dateTBD ? '' : normalizeDate(body.querySelector('[name="dueDate"]').value);
-    if (startDate === null || dueDate === null) { toast('日期格式请写成年-月-日，例如 2026-12-20', 'error'); return; }
+    const rawStart = dateTBD ? '' : normalizeDate(startInput.value);
+    const days = Number(durationInput.value);
+    if (rawStart === null) { toast('日期格式请写成年-月-日，例如 2026-12-30', 'error'); return; }
+    if (!dateTBD) {
+      if (!rawStart) { toast('请选择开始日期，或勾选「时间待定」', 'error'); return; }
+      if ((isNew || rawStart !== plan.startDate) && rawStart < todayISO()) { toast('开始日期不能早于今天', 'error'); return; }
+      if (!Number.isInteger(days) || days < 1 || days > 365) { toast('工期请填 1–365 之间的整数天数', 'error'); return; }
+    }
+    const startDate = dateTBD ? '' : rawStart;
+    const dueDate = dateTBD ? '' : addDays(startDate, days - 1);
     const materials = materialsRoot._items.filter(m => m.text.trim()).map(m => ({ text: m.text.trim(), done: m.done }));
     const timeline = [...(plan.timeline || [])];
     if (stage !== plan.stage) timeline.push({ at: nowISO(), stage, note: '' });
     const next = {
       ...plan,
       patternId,
+      title: isFree ? title : '',
       startDate,
       dueDate,
+      durationDays: dateTBD ? (plan.durationDays || 1) : days,
       dateTBD,
-      status: deriveStatus(plan, stage, dateTBD),
+      status: deriveStatus(plan, stage, dateTBD, startDate, dueDate),
       stage,
       materials,
       tags: [...body.querySelectorAll('[name="tags"]:checked')].map(x => x.value),
@@ -774,16 +886,27 @@ export function openPlan(id, app, presetPatternId = null) {
     };
     const btn = foot.querySelector('#btnSave');
     btn.disabled = true;
+    let snap = null;
     try {
       if (isNew) store.plans.unshift(next);
       else {
         const idx = store.plans.findIndex(x => x.id === plan.id);
         store.plans[idx] = next;
       }
-      await store.save('plans', `${isNew ? '新建' : '更新'}计划：${planTitle(next)}`);
+      snap = snapshotSchedules();
+      const moved = dateTBD ? [] : rescheduleAround(next.id);
+      await store.save('plans', `${isNew ? '新建' : '更新'}计划：${planTitle(next)}${moved.length ? `；自动顺延 ${moved.length} 项` : ''}`);
       closeModal();
-      toast('计划已保存', 'ok');
+      toast(moved.length ? `计划已保存，已自动顺延 ${moved.length} 项避让` : '计划已保存', 'ok');
       app.rerender();
-    } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+    } catch (err) {
+      if (snap) restoreSchedules(snap);
+      if (isNew) {
+        const idx = store.plans.findIndex(x => x.id === next.id);
+        if (idx >= 0) store.plans.splice(idx, 1);
+      }
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
   });
 }

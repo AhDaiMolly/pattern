@@ -14,6 +14,12 @@ const FILES = {
 const NEW_STAGES = ['未开始', '裁布', '缝纫', '熨烫清洗', '收尾'];
 const NEW_STATUSES = ['进行中', '已完成', '时间待定'];
 
+function daysInclusive(start, end) {
+  const a = new Date(`${start}T00:00:00`), b = new Date(`${end}T00:00:00`);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || a > b) return 0;
+  return Math.round((b - a) / 86400000) + 1;
+}
+
 function normalizePlan(plan) {
   const p = { ...plan };
   const oldStage = p.stage;
@@ -22,6 +28,10 @@ function normalizePlan(plan) {
   const hasDate = !p.dateTBD && Boolean(String(p.startDate || '').trim() || String(p.dueDate || '').trim());
   if (p.status !== '已完成') p.status = hasDate ? '进行中' : '时间待定';
   if (!Array.isArray(p.tags)) p.tags = [];
+  if (typeof p.title !== 'string') p.title = '';
+  const s = String(p.startDate || '').trim(), e = String(p.dueDate || '').trim();
+  const n = s && e ? daysInclusive(s, e) : 0;
+  if (n > 0) p.durationDays = n;
   return p;
 }
 
