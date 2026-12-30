@@ -34,8 +34,9 @@ function deriveStatus(plan, _stage, dateTBD, startDate = plan.startDate, dueDate
   const hasDate = !dateTBD && Boolean(String(startDate || '').trim() || String(dueDate || '').trim());
   return hasDate ? '进行中' : '时间待定';
 }
-// 归档询问：是否同时更新纸样标签与评分。标签选项来自配置「标签」，勾选后替换原标签；评分点星设定或清除。
-// 返回 null=取消；{update:false}=跳过；{update:true,tags,score}=更新。
+// 归档询问：必填完工日期；有纸样时可同时更新标签与评分。
+// 标签选项来自配置「标签」，勾选后替换原标签；评分点星设定或清除。
+// 返回 null=取消；{finishDate,update:false}=不改纸样信息；{finishDate,update:true,tags,score}=更新。
 function askArchiveDetails(plan, pattern) {
   return new Promise(resolve => {
     const options = store.config.options?.['标签'] || [];
@@ -43,8 +44,16 @@ function askArchiveDetails(plan, pattern) {
     const rawScore = pattern?.['评分'];
     const curScore = rawScore === undefined || rawScore === null || rawScore === '' ? '' : Number(rawScore);
     const scoreText = curScore === '' ? '—（未评分）' : `${'★'.repeat(curScore)}${'☆'.repeat(5 - curScore)}（${curScore} 星）`;
+    const today = todayISO();
+    const defaultFinish = plan.startDate && plan.startDate > today ? plan.startDate : today;
     const body = document.createElement('div');
     body.innerHTML = `
+      <div class="field" style="margin-bottom:14px">
+        <label>完工日期 *</label>
+        <input type="date" name="finishDate" value="${esc(defaultFinish)}" min="${esc(plan.startDate || '')}">
+        <div class="hint">默认今天，可改为实际完工日；归档后计划区间将按此日期更新，排在其后的计划会自动重排。</div>
+      </div>
+      ${pattern ? `
       <div class="hint" style="margin-bottom:14px;color:var(--muted)">
         归档后纸样「${esc(planTitle(plan))}」会标记为「做过」。可同时更新纸样标签与评分：标签勾选后<strong>替换</strong>原有标签，评分点星设定，不点则保持当前。
       </div>
@@ -66,37 +75,54 @@ function askArchiveDetails(plan, pattern) {
           <button type="button" class="star-btn" data-score="5" title="5 星">★</button>
           <button type="button" class="star-clear" title="清除评分">清除</button>
         </div>
-      </div>`;
+      </div>` : '<div class="hint" style="color:var(--muted)">临时任务归档后仅按完工日期更新排期，不涉及纸样数据。</div>'}`;
     const foot = document.createElement('div');
     foot.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
-    foot.innerHTML = `
+    foot.innerHTML = pattern ? `
       <button class="btn" id="btnArchCancel">取消</button>
-      <button class="btn" id="btnArchSkip">跳过，只归档</button>
-      <button class="btn primary" id="btnArchApply">归档并更新</button>`;
+      <button class="btn" id="btnArchSkip">不更新标签与评分</button>
+      <button class="btn primary" id="btnArchApply">归档并更新</button>` : `
+      <button class="btn" id="btnArchCancel">取消</button>
+      <button class="btn primary" id="btnArchApply">完成归档</button>`;
     body.querySelectorAll('[name="archiveTag"]').forEach(box => {
       box.addEventListener('change', () => box.closest('label').classList.toggle('checked', box.checked));
     });
     const starPicker = body.querySelector('.star-picker');
     const paintStars = score => {
+      if (!starPicker) return;
       starPicker.dataset.score = score === '' ? '' : String(score);
       starPicker.querySelectorAll('.star-btn').forEach(btn => {
         btn.classList.toggle('on', score !== '' && Number(btn.dataset.score) <= score);
       });
     };
     paintStars(curScore);
-    starPicker.querySelectorAll('.star-btn').forEach(btn => {
+    starPicker?.querySelectorAll('.star-btn').forEach(btn => {
       btn.addEventListener('click', () => paintStars(Number(btn.dataset.score)));
     });
-    starPicker.querySelector('.star-clear').addEventListener('click', () => paintStars(''));
+    starPicker?.querySelector('.star-clear').addEventListener('click', () => paintStars(''));
+    const readFinish = () => {
+      const v = body.querySelector('[name="finishDate"]').value;
+      if (!v) { toast('请填写完工日期', 'error'); return null; }
+      if (plan.startDate && v < plan.startDate) { toast(`完工日期不能早于开始日期 ${plan.startDate}`, 'error'); return null; }
+      return v;
+    };
     let result = null;
     const finish = val => { result = val; closeModal(); };
     foot.querySelector('#btnArchCancel').addEventListener('click', () => finish(null));
-    foot.querySelector('#btnArchSkip').addEventListener('click', () => finish({ update: false }));
-    foot.querySelector('#btnArchApply').addEventListener('click', () => finish({
-      update: true,
-      tags: [...body.querySelectorAll('[name="archiveTag"]:checked')].map(x => x.value),
-      score: starPicker.dataset.score === '' ? null : Number(starPicker.dataset.score),
-    }));
+    foot.querySelector('#btnArchSkip')?.addEventListener('click', () => {
+      const finishDate = readFinish();
+      if (finishDate) finish({ finishDate, update: false });
+    });
+    foot.querySelector('#btnArchApply').addEventListener('click', () => {
+      const finishDate = readFinish();
+      if (!finishDate) return;
+      finish({
+        finishDate,
+        update: Boolean(pattern),
+        tags: [...body.querySelectorAll('[name="archiveTag"]:checked')].map(x => x.value),
+        score: starPicker && starPicker.dataset.score !== '' ? Number(starPicker.dataset.score) : null,
+      });
+    });
     openModal({ title: `完成归档 · ${planTitle(plan)}`, body, foot, onClose: () => resolve(result) });
   });
 }
@@ -187,9 +213,9 @@ function rescheduleAround(anchorId) {
   }
   return moved;
 }
-// 删除计划后重排：已完成计划日期不动并作为占位；其余有日期的计划按原开始日期顺序
+// 删除或归档后重排剩余计划：已完成计划日期不动并作为占位；其余有日期的计划按原开始日期顺序
 // 尽量往前补齐空档（不早于今天；原开始日期已早于今天的保持原位），仍冲突则向后避让。
-function rescheduleAfterDelete() {
+function rescheduleRemaining() {
   const today = todayISO();
   const placed = store.plans
     .filter(p => p.status === '已完成' && !p.dateTBD && String(p.startDate || '').trim())
@@ -573,12 +599,20 @@ export function renderPlans(container, app) {
       if (!plan || !canArchive(plan)) return;
       if (!store.canWrite) { toast('当前只读，请先在配置页连接令牌', 'error'); return; }
       const pattern = hasPattern(plan) ? patternOf(plan) : null;
-      const choice = pattern ? await askArchiveDetails(plan, pattern) : { update: false };
+      const choice = await askArchiveDetails(plan, pattern);
       if (!choice) return;
       const patternBefore = pattern ? { 做过: pattern['做过'], 标签: pattern['标签'], 评分: pattern['评分'] } : null;
-      const statusBefore = plan.status;
-      const timelineBefore = [...(plan.timeline || [])];
-      plan.timeline = [...timelineBefore, { at: nowISO(), stage: '归档', note: '材料齐备，步骤全部完成' }];
+      const planBefore = {
+        status: plan.status, startDate: plan.startDate, dueDate: plan.dueDate,
+        durationDays: plan.durationDays, timeline: [...(plan.timeline || [])], updatedAt: plan.updatedAt,
+      };
+      const snap = snapshotSchedules();
+      const finishDate = choice.finishDate;
+      const startDate = plan.startDate && plan.startDate > finishDate ? finishDate : (plan.startDate || finishDate);
+      plan.startDate = startDate;
+      plan.dueDate = finishDate;
+      plan.durationDays = daysInclusive(startDate, finishDate);
+      plan.timeline = [...planBefore.timeline, { at: nowISO(), stage: '归档', note: `材料齐备，步骤全部完成；完工日期 ${finishDate}` }];
       plan.status = '已完成';
       plan.updatedAt = nowISO();
       let changeNote = '';
@@ -593,15 +627,17 @@ export function renderPlans(container, app) {
           if (choice.score !== oldScore) changeNote += `，评分设为${choice.score === null ? '未评分' : choice.score + ' 星'}`;
         }
       }
+      const moved = rescheduleRemaining();
+      const moveNote = moved.length ? `；自动重排 ${moved.length} 项` : '';
       renderPlans(container, app);
       try {
         if (pattern) await store.save('patterns', `归档计划：${planTitle(plan)}，标记纸样做过${changeNote}`);
-        await store.save('plans', `归档计划：${planTitle(plan)}`);
-        toast(pattern ? `已归档，纸样已标记为做过${changeNote}` : '已归档临时任务（不涉及纸样数据）', 'ok');
+        await store.save('plans', `归档计划：${planTitle(plan)}，完工日期 ${finishDate}${moveNote}`);
+        toast(`${pattern ? '已归档，纸样已标记为做过' : '已归档临时任务'}${changeNote}，完工日期 ${finishDate}${moved.length ? `，已重排 ${moved.length} 项` : ''}`, 'ok');
       } catch (err) {
-        plan.status = statusBefore;
-        plan.timeline = timelineBefore;
+        Object.assign(plan, planBefore);
         if (pattern) { pattern['做过'] = patternBefore.做过; pattern['标签'] = patternBefore.标签; pattern['评分'] = patternBefore.评分; }
+        restoreSchedules(snap);
         toast(err.message, 'error');
         renderPlans(container, app);
       }
@@ -896,7 +932,7 @@ export function openPlan(id, app, presetPatternId = null, freeMode = false) {
     let moved = [];
     try {
       if (idx >= 0) store.plans.splice(idx, 1);
-      moved = hasSchedule ? rescheduleAfterDelete() : [];
+      moved = hasSchedule ? rescheduleRemaining() : [];
       await store.save('plans', `删除计划：${planTitle(plan)}${moved.length ? `；自动前移 ${moved.length} 项补齐空档` : ''}`);
       closeModal();
       toast(moved.length ? `已删除计划，已自动前移 ${moved.length} 项补齐空档` : '已删除计划', 'ok');
