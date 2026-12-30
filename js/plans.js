@@ -778,6 +778,7 @@ export function openPlan(id, app, presetPatternId = null, freeMode = false) {
       pop.querySelectorAll('[data-date]').forEach(cell => cell.addEventListener('mousedown', e => {
         e.preventDefault(); e.stopPropagation();
         input.value = cell.dataset.date;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
         pop.hidden = true;
         suppressFocusOpen = true;
         input.focus();
@@ -825,8 +826,12 @@ export function openPlan(id, app, presetPatternId = null, freeMode = false) {
       if (q.id === plan.id || q.dateTBD || q.status === '已完成') return false;
       const r = planRange(q);
       return r && r.start <= end && r.end >= start;
-    }).length;
-    previewBox.innerHTML = `排期：<strong>${start} → ${end}</strong>（含首尾共 ${days} 天）${conflicts ? `<span class="schedule-conflict"> · 与 ${conflicts} 项进行中计划重叠，保存后将自动顺延避让</span>` : ''}`;
+    });
+    const detail = conflicts.slice(0, 3).map(q => {
+      const r = planRange(q);
+      return `「${esc(planTitle(q))}」${r.start}→${r.end}`;
+    }).join('、') + (conflicts.length > 3 ? ` 等 ${conflicts.length} 项` : '');
+    previewBox.innerHTML = `排期：<strong>${start} → ${end}</strong>（含首尾共 ${days} 天）${conflicts.length ? `<span class="schedule-conflict"> · 与 ${detail} 重叠，保存后将自动顺延避让（可能连带影响后续计划）</span>` : ''}`;
   }
   startInput.addEventListener('input', paintPreview);
   durationInput.addEventListener('input', paintPreview);
