@@ -187,6 +187,48 @@ function rescheduleAround(anchorId) {
   }
   return moved;
 }
+// 删除计划后重排：已完成计划日期不动并作为占位；其余有日期的计划按原开始日期顺序
+// 尽量往前补齐空档（不早于今天；原开始日期已早于今天的保持原位），仍冲突则向后避让。
+function rescheduleAfterDelete() {
+  const today = todayISO();
+  const placed = store.plans
+    .filter(p => p.status === '已完成' && !p.dateTBD && String(p.startDate || '').trim())
+    .map(p => { const r = planRange(p); return r ? { start: r.start, end: r.end } : null; })
+    .filter(Boolean);
+  const active = store.plans
+    .filter(p => p.status !== '已完成' && !p.dateTBD && String(p.startDate || '').trim())
+    .map(p => ({ plan: p, origStart: String(p.startDate).trim(), dur: planDuration(p) }))
+    .sort((a, b) => a.origStart.localeCompare(b.origStart)
+      || String(a.plan.createdAt || '').localeCompare(String(b.plan.createdAt || ''))
+      || String(a.plan.id).localeCompare(String(b.plan.id)));
+  const moved = [];
+  for (const item of active) {
+    const endOf = s => addDays(s, item.dur - 1);
+    const collide = s => placed.some(o => s <= o.end && endOf(s) >= o.start);
+    const nextGap = s => addDays(placed
+      .filter(o => s <= o.end && endOf(s) >= o.start)
+      .sort((a, b) => a.end.localeCompare(b.end))[0].end, 1);
+    let start = item.origStart;
+    if (start >= today) {
+      let cand = today;
+      let guard = 0;
+      while (cand < start && collide(cand) && guard++ < 3660) cand = nextGap(cand);
+      if (cand < start) start = cand;
+    }
+    let guard = 0;
+    while (collide(start) && guard++ < 3660) start = nextGap(start);
+    const end = endOf(start);
+    placed.push({ start, end });
+    item.plan.durationDays = item.dur;
+    if (start !== item.origStart || item.plan.dueDate !== end) {
+      item.plan.startDate = start;
+      item.plan.dueDate = end;
+      item.plan.updatedAt = nowISO();
+      moved.push(planTitle(item.plan));
+    }
+  }
+  return moved;
+}
 function dateToIdx(dateStr, firstDow) {
   const [y, m, d] = dateStr.split('-').map(Number);
   return firstDow + Math.round((new Date(y, m - 1, d) - new Date(y, m - 1, 1)) / 86400000);
@@ -845,15 +887,26 @@ export function openPlan(id, app, presetPatternId = null, freeMode = false) {
 
   foot.querySelector('#btnCancel').addEventListener('click', closeModal);
   foot.querySelector('#btnDelete').addEventListener('click', async () => {
-    if (!confirmBox(`确定删除计划「${planTitle(plan)}」？`)) return;
+    const hasSchedule = Boolean(planRange(plan));
+    if (!confirmBox(`确定删除计划「${planTitle(plan)}」？${hasSchedule ? '删除后空出的档期将由后续计划自动往前补齐。' : ''}`)) return;
+    const idx = store.plans.findIndex(x => x.id === plan.id);
+    const btn = foot.querySelector('#btnDelete');
+    btn.disabled = true;
+    const snap = snapshotSchedules();
+    let moved = [];
     try {
-      const idx = store.plans.findIndex(x => x.id === plan.id);
       if (idx >= 0) store.plans.splice(idx, 1);
-      await store.save('plans', `删除计划：${planTitle(plan)}`);
+      moved = hasSchedule ? rescheduleAfterDelete() : [];
+      await store.save('plans', `删除计划：${planTitle(plan)}${moved.length ? `；自动前移 ${moved.length} 项补齐空档` : ''}`);
       closeModal();
-      toast('已删除计划', 'ok');
+      toast(moved.length ? `已删除计划，已自动前移 ${moved.length} 项补齐空档` : '已删除计划', 'ok');
       app.rerender();
-    } catch (err) { toast(err.message, 'error'); }
+    } catch (err) {
+      if (idx >= 0) store.plans.splice(idx, 0, plan);
+      restoreSchedules(snap);
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
   });
   foot.querySelector('#btnSave').addEventListener('click', async () => {
     const title = isFree ? String(body.querySelector('[name="title"]')?.value || '').trim() : '';
